@@ -6,17 +6,20 @@ import html
 import chess
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLineEdit, QPushButton, QSplitter, QTableWidget,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QPushButton, QSplitter, QTableWidget,
                                QTableWidgetItem, QTabWidget, QTextBrowser, QVBoxLayout, QWidget, QHeaderView,
                                QAbstractItemView)
 
 from ..analysis import CLASS_COLOR, CLASS_FR, CLASS_SYMBOL, ERROR_CLASSES, GameAnalysis, MoveAnalysis
 from ..chessutil import san_fr, win_percent
-from ..explain import explanation_text, game_summary
+from ..explain import explanation_text, game_summary, opponent_move_text
 from ..llm import markdown_to_html
+from ..notation import words_san
+from ..openings import family_ideas
+from ..plans import METRICS, PLANS, plans_for_game
 from . import theme
 from .board import ChessBoardWidget, EvalBar, EvalGraph
-from .widgets import label
+from .widgets import MultiLineChart, PlanTimeline, label
 from .workers import run_task
 
 
@@ -27,21 +30,7 @@ def _white_win(cp: int, mate: int | None) -> float:
 
 
 def opponent_move_html(m: MoveAnalysis) -> str:
-    num = f"{m.move_number}{'.' if m.color == 'white' else '...'}"
-    title = f"<h3>{num}{san_fr(m.san)} — coup de ton adversaire ({CLASS_FR[m.classification].lower()})</h3>"
-    if m.classification in ("mistake", "blunder", "miss"):
-        body = (f"<p><b>Ton adversaire vient de se tromper !</b> Ses chances passent de {m.win_before:.0f}% à "
-                f"{m.win_after:.0f}%. C'est le moment de te demander : « Qu'est-ce que ce coup a laissé ? Une pièce "
-                f"sans protection ? Un échec ? ». Regarde le coup suivant pour voir si tu en as profité.</p>")
-        if m.reply_pv_san:
-            body += f"<p><b>Comment le punir :</b> {san_fr(m.reply_pv_san[0])} était le meilleur coup pour toi.</p>"
-    elif m.classification == "inaccuracy":
-        body = "<p>Petite imprécision de ton adversaire : rien de grave, mais il t'a laissé un peu plus de liberté.</p>"
-    else:
-        body = "<p>Bon coup de ton adversaire. Demande-toi toujours : « Qu'est-ce qu'il menace maintenant ? »</p>"
-        if m.reply_pv_san:
-            body += f"<p>La meilleure réponse pour toi était {san_fr(m.reply_pv_san[0])}.</p>"
-    return title + body
+    return opponent_move_text(m)
 
 
 class ReviewPage(QWidget):
@@ -58,6 +47,7 @@ class ReviewPage(QWidget):
         self.var_idx = 0
         self.var_label = ""
         self.chat_history: list[dict] = []
+        self.plans: dict | None = None
         self._build()
 
     # ------------------------------------------------------------------ interface
@@ -125,6 +115,18 @@ class ReviewPage(QWidget):
         rv.setContentsMargins(8, 0, 0, 0)
         self.stats = label("", "muted", wrap=True)
         rv.addWidget(self.stats)
+        self.outdated = QWidget()
+        orow = QHBoxLayout(self.outdated)
+        orow.setContentsMargins(0, 0, 0, 0)
+        self.outdated_lbl = label("Cette partie a été analysée avec l'ancienne version : réanalyse-la pour voir les réponses "
+                                  "possibles de l'adversaire et les autres bons coups.", "muted", wrap=True)
+        self.outdated_lbl.setStyleSheet(f"color:{theme.WARN};")
+        self.btn_reanalyse = QPushButton("🔄 Réanalyser")
+        self.btn_reanalyse.clicked.connect(self.reanalyse)
+        orow.addWidget(self.outdated_lbl, 1)
+        orow.addWidget(self.btn_reanalyse)
+        self.outdated.hide()
+        rv.addWidget(self.outdated)
         self.tabs = QTabWidget()
         # Onglet coach
         coach = QWidget()
@@ -171,6 +173,34 @@ class ReviewPage(QWidget):
         self.btn_review.clicked.connect(self.ai_review)
         bv.addWidget(self.btn_review)
         self.tabs.addTab(bil, "Bilan")
+        # Onglet plans de jeu
+        pl = QWidget()
+        pv = QVBoxLayout(pl)
+        pv.setContentsMargins(0, 8, 0, 0)
+        pv.addWidget(label("Ce que chaque camp essayait de faire, tranche par tranche (clique sur une tranche pour y aller).",
+                           "muted", wrap=True))
+        self.timeline = PlanTimeline()
+        self.timeline.segmentClicked.connect(self._segment_clicked)
+        pv.addWidget(self.timeline)
+        mrow = QHBoxLayout()
+        mrow.addWidget(label("Évolution dans le temps :", "muted"))
+        self.metric_box = QComboBox()
+        self.metric_box.addItem("Chances de gagner (%)", "win")
+        for k, (lab, _) in METRICS.items():
+            self.metric_box.addItem(lab, k)
+        self.metric_box.currentIndexChanged.connect(self._draw_metric)
+        mrow.addWidget(self.metric_box, 1)
+        pv.addLayout(mrow)
+        self.metric_help = label("", "muted", wrap=True)
+        self.metric_help.setStyleSheet("font-size:12px;")
+        pv.addWidget(self.metric_help)
+        self.plan_chart = MultiLineChart("", "")
+        self.plan_chart.setMinimumHeight(190)
+        self.plan_chart.indexClicked.connect(lambda i: (self.exit_variation(refresh=False), self.go_to(i)))
+        pv.addWidget(self.plan_chart)
+        self.plan_text = QTextBrowser()
+        pv.addWidget(self.plan_text, 1)
+        self.tabs.addTab(pl, "Plans")
         rv.addWidget(self.tabs, 1)
         split.addWidget(right)
         split.setSizes([620, 520])
@@ -230,9 +260,16 @@ class ReviewPage(QWidget):
         self.graph.set_data(vals, marks)
         summ = game_summary(ga)
         review = g["ai_review"] if g else None
+        op_html = ""
+        if g and g["opening"]:
+            op_html = (f"<h3>📖 Ouverture : {html.escape(g['opening'])}</h3>"
+                       f"<p>Code ECO {html.escape(g['eco'] or '?')} · {((g['book_plies'] or 0) + 1) // 2} coup(s) de théorie joués "
+                       f"avant de sortir des sentiers connus.</p><p>{html.escape(family_ideas(g['opening_family'] or ''))}</p>")
         self.summary_view.setHtml(
-            f"<h3>Bilan de la partie</h3><p>{html.escape(summ['text'])}</p>"
+            f"<h3>Bilan de la partie</h3><p>{html.escape(summ['text'])}</p>" + op_html
             + (f"<hr><h3>Bilan du coach IA</h3>{markdown_to_html(review)}" if review else ""))
+        self.outdated.setVisible(bool(g) and (g["engine_version"] or 1) < 2)
+        self._load_plans()
         self.chat_history = []
         self._set_enabled(True)
         self.exit_variation(refresh=False)
@@ -259,7 +296,8 @@ class ReviewPage(QWidget):
                 f = it.font()
                 f.setBold(True)
                 it.setFont(f)
-            it.setToolTip(f"{CLASS_FR[m.classification]} — meilleur : {san_fr(m.best_san)}")
+            it.setToolTip(f"{words_san(m.fen_before, m.san)}\n{CLASS_FR[m.classification]} — meilleur : "
+                          f"{san_fr(m.best_san)} ({words_san(m.fen_before, m.best_san)})")
             self.table.setItem(row, col, it)
 
     def _cell_clicked(self, r, c):
@@ -400,6 +438,8 @@ class ReviewPage(QWidget):
             return
         m = self._current_move()
         self.graph.set_current(self.ply - 1)
+        self.timeline.set_current(self.ply)
+        self.plan_chart.set_marker(self.ply)
         self._select_table(self.ply)
         self.board.set_highlights({})
         if m is None:
@@ -456,7 +496,7 @@ class ReviewPage(QWidget):
                       "flèche bleue : la réponse adverse.</p>") if m.is_error else ""
             self.coach_view.setHtml(txt + legend)
         else:
-            self.coach_view.setHtml(opponent_move_html(m))
+            self.coach_view.setHtml(opponent_move_text(m))
 
     def _refresh_variation(self):
         b = self.var_base.copy()
@@ -506,6 +546,80 @@ class ReviewPage(QWidget):
         m = self.ga.moves[ply - 1]
         first = self.ga.moves[0].move_number
         self.table.setCurrentCell(m.move_number - first, 1 if m.color == "white" else 2)
+
+    # ------------------------------------------------------------------ plans de jeu
+    def _load_plans(self):
+        self.plans = plans_for_game(self.ctx.db, self.gid) if self.gid else None
+        if not self.plans:
+            self.timeline.set_segments([], 1)
+            self.plan_text.setHtml("")
+            return
+        self.timeline.set_segments(self.plans["segments"], len(self.ga.moves))
+        parts = [f"<h3>L'histoire de la partie</h3><p>{html.escape(self.plans['summary'])}</p>"]
+        for sg in self.plans["segments"]:
+            def plist(pl):
+                return ", ".join(f"<b>{PLANS[k][0]}</b> ({c} coup{'s' if c > 1 else ''})" for k, c in pl) or "—"
+            col = theme.GOOD if sg["delta"] >= 3 else theme.BAD if sg["delta"] <= -3 else theme.MUTED
+            parts.append(
+                f"<h4>Coups {sg['start_move']} à {sg['end_move']} · {sg['phase']}</h4>"
+                f"<p>Toi : {plist(sg['user_plans'])}<br>Ton adversaire : {plist(sg['opp_plans'])}<br>"
+                f"Tes chances : {sg['win_start']:.0f}% → {sg['win_end']:.0f}% "
+                f"<span style='color:{col}'>({sg['delta']:+.0f})</span></p><p>{html.escape(sg['text'])}</p>")
+        parts.append("<hr><p><b>Les plans, c'est quoi ?</b></p><ul>" + "".join(
+            f"<li><b>{lab}</b> : {desc}</li>" for lab, _, desc in PLANS.values()) + "</ul>")
+        self.plan_text.setHtml("".join(parts))
+        self._draw_metric()
+
+    def _draw_metric(self, *_):
+        if not self.plans:
+            return
+        key = self.metric_box.currentData()
+        c = self.plans["curves"].get(key)
+        if not c:
+            return
+        labels = ["début"] + [f"{m.move_number}{'.' if m.color == 'white' else '...'}{san_fr(m.san)}" for m in self.ga.moves]
+        if key == "win":
+            self.plan_chart.set_data([("Tes chances de gagner", c["user"], theme.ACCENT2)], labels, y_range=(0, 100), ref=50,
+                                     ref_label="égalité")
+            self.metric_help.setText("Au-dessus de 50 % : tu es mieux. Chaque chute brutale correspond à une erreur.")
+        else:
+            self.plan_chart.set_data([("Toi", c["user"], theme.ACCENT2), ("Adversaire", c["opp"], theme.BAD)], labels)
+            self.metric_help.setText(METRICS[key][1])
+        bands = [(sg["start_ply"], sg["end_ply"], PLANS[sg["user_plans"][0][0]][1] if sg["user_plans"] else theme.MUTED)
+                 for sg in self.plans["segments"]]
+        self.plan_chart.set_bands(bands)
+        self.plan_chart.set_marker(self.ply)
+
+    def _segment_clicked(self, i: int):
+        if not self.plans:
+            return
+        sg = self.plans["segments"][i]
+        self.exit_variation(refresh=False)
+        self.go_to(sg["start_ply"] + 1)
+
+    def reanalyse(self):
+        if not self.gid:
+            return
+        from ..service import reanalyse
+        gid = self.gid
+        self.btn_reanalyse.setEnabled(False)
+        self.btn_reanalyse.setText("Analyse…")
+
+        def prog(a, b):
+            self.btn_reanalyse.setText(f"Analyse… {a * 100 // max(1, b)}%")
+
+        def done(new_gid):
+            self.btn_reanalyse.setEnabled(True)
+            self.btn_reanalyse.setText("🔄 Réanalyser")
+            self.ctx.dataChanged.emit()
+            self.load_game(new_gid)
+
+        def err(msg):
+            self.btn_reanalyse.setEnabled(True)
+            self.btn_reanalyse.setText("🔄 Réanalyser")
+            self.outdated_lbl.setText(f"Erreur : {msg}")
+
+        run_task(reanalyse, self.ctx.db, self.ctx.settings, gid, on_done=done, on_error=err, on_progress=prog)
 
     # ------------------------------------------------------------------ IA
     def ai_explain(self):

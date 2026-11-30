@@ -30,7 +30,7 @@ def test_sample_game(engine):
     ga = analyse_game(_load("sample_game.pgn"), engine, user_name="MonPseudo", depth=12, time_per_move=None)
     assert ga.user_color == "white"
     by_san = {m.san: m for m in ga.moves}
-    assert by_san["e4"].classification in ("best", "excellent", "good")
+    assert by_san["e4"].classification == "book" and by_san["e4"].book  # coup de théorie (v2)
     assert by_san["Be2"].classification == "blunder"          # permet Cf3#
     assert any(m["theme"] == "mat" for m in by_san["Be2"].motifs)
     assert by_san["Nxf7"].classification in ("blunder", "mistake")

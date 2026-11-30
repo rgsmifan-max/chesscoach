@@ -1,7 +1,7 @@
 """Page « Paramètres »."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit,
                                QMessageBox, QProgressBar, QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
 from ..config import app_dir, find_stockfish
@@ -34,6 +34,13 @@ class SettingsPage(QWidget):
         f1.addRow("Pseudo Chess.com", self.user)
         f1.addRow("Mon Elo actuel", self.elo)
         f1.addRow("Objectif", self.target)
+        from ..notation import MODE_LABELS
+        self.notation = QComboBox()
+        for k, v in MODE_LABELS.items():
+            self.notation.addItem(v, k)
+        i = self.notation.findData(s.notation)
+        self.notation.setCurrentIndex(max(0, i))
+        f1.addRow("Écriture des coups", self.notation)
         c1.lay.addLayout(f1)
         root.addWidget(c1)
 
@@ -68,6 +75,12 @@ class SettingsPage(QWidget):
         f2.addRow("Profondeur d'analyse", self.depth)
         f2.addRow("Temps max par position (s)", self.time)
         f2.addRow("Threads", self.threads)
+        self.multipv = QSpinBox()
+        self.multipv.setRange(1, 5)
+        self.multipv.setValue(s.analysis_multipv)
+        self.multipv.setToolTip("Nombre de coups candidats étudiés par position : sert à montrer tes alternatives et "
+                                "les réponses possibles de l'adversaire. 3 = bon compromis vitesse / détail.")
+        f2.addRow("Coups candidats par position", self.multipv)
         c2.lay.addLayout(f2)
         root.addWidget(c2)
 
@@ -157,6 +170,10 @@ class SettingsPage(QWidget):
         s.engine_threads = self.threads.value()
         s.anthropic_api_key = self.key.text().strip()
         s.use_ai_coach = self.use_ai.isChecked()
+        s.analysis_multipv = self.multipv.value()
+        s.notation = self.notation.currentData() or "both"
+        from ..notation import set_mode
+        set_mode(s.notation)
         s.save()
         self.ctx.reset_engine()
         self._check_sf()

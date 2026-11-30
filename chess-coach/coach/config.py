@@ -31,6 +31,8 @@ class Settings:
     analysis_depth: int = 16
     analysis_time: float = 1.0  # secondes max par position
     engine_threads: int = 2
+    analysis_multipv: int = 3   # nombre de coups candidats analysés par position (alternatives / réponses)
+    notation: str = "both"      # "both" (Dxd3 + mots), "words" (mots seulement), "letters" (Dxd3)
     current_elo: int = 430
     target_elo: int = 1000
     extra: dict = field(default_factory=dict)

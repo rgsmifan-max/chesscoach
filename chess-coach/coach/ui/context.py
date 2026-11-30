@@ -17,12 +17,21 @@ class AppContext(QObject):
     trainTheme = Signal(str)
     openLesson = Signal(str)
     navigate = Signal(str)
+    openGameAt = Signal(int, int)        # partie, demi-coup (ply) à afficher
+    solveProblems = Signal(list, str)    # identifiants d'exercices, titre de la série
 
     def __init__(self, db: Database | None = None, settings: Settings | None = None):
         super().__init__()
         self.settings = settings or Settings.load()
         self.db = db or Database()
+        from ..notation import set_mode
+        set_mode(self.settings.notation)
         import_bank(self.db)
+        from ..openings import refresh_openings
+        try:
+            refresh_openings(self.db)
+        except Exception:  # noqa: BLE001 — ne jamais bloquer le démarrage pour ça
+            pass
         self._quick: Engine | None = None
         self._lock = threading.Lock()
 

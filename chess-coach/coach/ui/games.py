@@ -117,11 +117,16 @@ class GamesPage(QWidget):
         arow = QHBoxLayout()
         arow.addWidget(label("Double-clique sur une partie pour la revoir avec le coach.", "muted"))
         arow.addStretch()
+        self.btn_upgrade = QPushButton("🔄 Réanalyser les anciennes analyses")
+        self.btn_upgrade.setToolTip("Les parties analysées avec la version 1 n'ont pas les réponses possibles de l'adversaire "
+                                    "ni les autres bons coups. La réanalyse les ajoute (tes exercices sont conservés).")
+        self.btn_upgrade.clicked.connect(self.upgrade_old)
+        arow.addWidget(self.btn_upgrade)
         btn_del = QPushButton("Supprimer")
         btn_del.clicked.connect(self.delete_selected)
         arow.addWidget(btn_del)
         av.addLayout(arow)
-        self.local_table = self._table(["Date", "Blancs", "Noirs", "Résultat", "Précision", "Gaffes", "Erreurs", "Imprécisions"])
+        self.local_table = self._table(["Date", "Blancs", "Noirs", "Résultat", "Ouverture", "Précision", "Gaffes", "Erreurs", "Imprécisions"])
         self.local_table.doubleClicked.connect(self.open_selected)
         av.addWidget(self.local_table, 1)
         tabs.addTab(an, "Parties analysées")
@@ -276,13 +281,27 @@ class GamesPage(QWidget):
         self.local_table.setRowCount(len(rows))
         for i, g in enumerate(rows):
             vals = [_date(g["played_at"]), g["white"], g["black"],
-                    RES_FR.get(g["user_result"], g["result"]), f"{g['accuracy']:.0f}%",
+                    RES_FR.get(g["user_result"], g["result"]), g["opening_family"] or "—", f"{g['accuracy']:.0f}%",
                     str(g["blunders"]), str(g["mistakes"] + g["misses"]), str(g["inaccuracies"])]
             for c, v in enumerate(vals):
                 it = QTableWidgetItem(v)
                 if c == 3:
                     it.setForeground(QColor(RES_COL.get(g["user_result"], theme.TEXT)))
                 self.local_table.setItem(i, c, it)
+
+        old = self.ctx.db.outdated_games()
+        self.btn_upgrade.setVisible(bool(old))
+        self.btn_upgrade.setText(f"🔄 Réanalyser les anciennes analyses ({len(old)})")
+
+    def upgrade_old(self):
+        for gid in self.ctx.db.outdated_games():
+            g = self.ctx.db.game(gid)
+            if g:
+                self.queue.append(dict(pgn=g["pgn"], url=g["url"], source=g["source"], user_color=g["user_color"],
+                                       user_rating=g["user_rating"], opp_rating=g["opp_rating"],
+                                       time_class=g["time_class"] or "", played_at=g["played_at"],
+                                       user_result=g["user_result"] or ""))
+        self._next()
 
     def open_selected(self):
         r = self.local_table.currentRow()

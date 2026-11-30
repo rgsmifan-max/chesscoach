@@ -43,7 +43,29 @@ CREATE TABLE IF NOT EXISTS attempts (
 CREATE TABLE IF NOT EXISTS lessons_done (
     lesson_id TEXT PRIMARY KEY, ts INTEGER
 );
+CREATE TABLE IF NOT EXISTS cache (
+    game_id INTEGER, kind TEXT, version INTEGER, data TEXT,
+    PRIMARY KEY (game_id, kind)
+);
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY, value TEXT
+);
 """
+
+# Version du schéma. Chaque migration est appliquée une seule fois, dans l'ordre.
+# Pour une future mise à jour : ajouter (n, [requêtes]) à la fin de MIGRATIONS.
+SCHEMA_VERSION = 2
+MIGRATIONS = [
+    (2, [
+        "ALTER TABLE games ADD COLUMN eco TEXT",
+        "ALTER TABLE games ADD COLUMN opening TEXT",
+        "ALTER TABLE games ADD COLUMN opening_family TEXT",
+        "ALTER TABLE games ADD COLUMN book_plies INTEGER",
+        "ALTER TABLE games ADD COLUMN engine_version INTEGER DEFAULT 1",
+    ]),
+]
+# Version de l'analyse : 2 = multipv (alternatives + réponses adverses) + théorie.
+ANALYSIS_VERSION = 2
 
 
 class Database:
@@ -55,6 +77,28 @@ class Database:
         with self._lock:
             self.conn.executescript(SCHEMA)
             self.conn.commit()
+            self._migrate()
+
+    def _migrate(self):
+        row = self.conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        current = int(row["value"]) if row else 1
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(games)")}
+        for version, statements in MIGRATIONS:
+            if version <= current:
+                continue
+            for sql in statements:
+                if sql.startswith("ALTER TABLE games ADD COLUMN"):
+                    col = sql.split("ADD COLUMN", 1)[1].split()[0]
+                    if col in cols:
+                        continue
+                self.conn.execute(sql)
+            current = version
+        self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", (str(current),))
+        self.conn.commit()
+
+    def schema_version(self) -> int:
+        rows = self.query("SELECT value FROM meta WHERE key='schema_version'")
+        return int(rows[0]["value"]) if rows else 1
 
     def close(self):
         with self._lock:
@@ -93,6 +137,14 @@ class Database:
                  time_class, played_at or int(time.time()), int(time.time()), ga.accuracy(), counts["blunder"],
                  counts["mistake"], counts["inaccuracy"], counts["miss"], summary))
             gid = cur.lastrowid
+            if old:  # réanalyse : les exercices tirés de l'ancienne version pointent vers la nouvelle
+                self.conn.execute("UPDATE exercises SET game_id=? WHERE game_id=?", (gid, old))
+            from .openings import identify_ucis
+            op = identify_ucis([m.uci for m in ga.moves], ga.moves[0].fen_before if ga.moves else None) if ga.moves else None
+            self.conn.execute("UPDATE games SET eco=?, opening=?, opening_family=?, book_plies=?, engine_version=? WHERE id=?",
+                              (op.eco if op else "", op.name_fr if op else "Ouverture inconnue",
+                               op.family if op else "Ouverture inconnue", op.book_plies if op else 0,
+                               ANALYSIS_VERSION, gid))
             now = int(time.time())
             sev = {"inaccuracy": 1, "mistake": 2, "miss": 2, "blunder": 3}
             for m in ga.moves:
@@ -110,7 +162,7 @@ class Database:
 
     def delete_game(self, gid: int):
         with self._lock:
-            for t in ("moves", "motif_events"):
+            for t in ("moves", "motif_events", "cache"):
                 self.conn.execute(f"DELETE FROM {t} WHERE game_id=?", (gid,))
             self.conn.execute("DELETE FROM games WHERE id=?", (gid,))
             self.conn.commit()
@@ -124,7 +176,7 @@ class Database:
 
     def load_moves(self, gid: int) -> list[MoveAnalysis]:
         rows = self.query("SELECT data FROM moves WHERE game_id=? ORDER BY ply", (gid,))
-        return [MoveAnalysis(**json.loads(r["data"])) for r in rows]
+        return [MoveAnalysis.from_dict(json.loads(r["data"])) for r in rows]
 
     def load_analysis(self, gid: int) -> GameAnalysis | None:
         g = self.game(gid)
@@ -133,6 +185,23 @@ class Database:
         from .analysis import parse_pgn
         headers = dict(parse_pgn(g["pgn"]).headers)
         return GameAnalysis(g["white"], g["black"], g["result"], g["user_color"], self.load_moves(gid), headers, g["pgn"])
+
+    def set_opening(self, gid: int, op) -> None:
+        self.execute("UPDATE games SET eco=?, opening=?, opening_family=?, book_plies=? WHERE id=?",
+                     (op.eco, op.name_fr, op.family, op.book_plies, gid))
+
+    def cache_get(self, gid: int, kind: str, version: int):
+        rows = self.query("SELECT data FROM cache WHERE game_id=? AND kind=? AND version=?", (gid, kind, version))
+        return json.loads(rows[0]["data"]) if rows else None
+
+    def cache_set(self, gid: int, kind: str, version: int, data) -> None:
+        self.execute("INSERT OR REPLACE INTO cache (game_id, kind, version, data) VALUES (?,?,?,?)",
+                     (gid, kind, version, json.dumps(data, ensure_ascii=False)))
+
+    def outdated_games(self) -> list[int]:
+        """Parties analysées avec une ancienne version (sans alternatives ni réponses adverses)."""
+        return [r["id"] for r in self.query(
+            "SELECT id FROM games WHERE COALESCE(engine_version, 1) < ? ORDER BY played_at DESC", (ANALYSIS_VERSION,))]
 
     def set_ai_explanation(self, gid: int, ply: int, text: str):
         self.execute("UPDATE moves SET ai_explanation=? WHERE game_id=? AND ply=?", (text, gid, ply))

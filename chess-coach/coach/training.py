@@ -15,7 +15,8 @@ from pathlib import Path
 
 import chess
 
-from .chessutil import PIECE_FR, san_fr, win_percent
+from .chessutil import PIECE_FR, san_fr, see, win_percent
+from .notation import fmt
 from .db import Database
 from .explain import REFLEXES, describe_move_idea
 from .motifs import THEMES
@@ -166,7 +167,112 @@ def exercises_from_game(db: Database, game_id: int) -> int:
         if db.add_exercise(m.fen_before, json.dumps(sol), theme, m.classification, "partie", game_id, m.ply, title,
                            THEME_HINTS.get(theme, "Échecs, captures, menaces : fais le tour !"), expl):
             n += 1
+    n += _punish_exercises(db, game_id, opp)
     return n
+
+
+def _punish_theme(board: chess.Board, mv: chess.Move, mate: int | None) -> str:
+    from .motifs import fork_targets, line_motif
+    if mate is not None and mate > 0:
+        return "mat"
+    if board.is_capture(mv) and see(board, mv) >= 2:
+        return "capture_manquee"
+    if fork_targets(board, mv):
+        return "fourchette"
+    lm = line_motif(board, mv)
+    if lm:
+        return lm[0]
+    return "calcul"
+
+
+def _punish_exercises(db: Database, game_id: int, opp: str) -> int:
+    """Problèmes « punis l'erreur » : la position juste après une grosse erreur de l'adversaire."""
+    n = 0
+    for m in db.load_moves(game_id):
+        if m.is_user or m.classification not in ("mistake", "blunder") or m.wp_loss < 15:
+            continue
+        reply = (m.opp_replies or [{}])[0].get("uci") if m.opp_replies else None
+        mate = (m.opp_replies or [{}])[0].get("mate") if m.opp_replies else None
+        board = chess.Board(m.fen_after)
+        if not reply:
+            if not m.reply_pv_san:
+                continue
+            try:
+                reply = board.parse_san(m.reply_pv_san[0]).uci()
+            except ValueError:
+                continue
+        mv = chess.Move.from_uci(reply)
+        if mv not in board.legal_moves:
+            continue
+        # mate is from the mover's (opponent's) point of view: negative = the user mates
+        theme = _punish_theme(board, mv, -mate if mate is not None else None)
+        title = (f"Ta partie contre {opp} — après {san_fr(m.san)} (coup {m.move_number}) : "
+                 "ton adversaire vient de se tromper, punis-le !")
+        expl = (f"Ton adversaire venait de jouer {san_fr(m.san)} ({m.classification}). "
+                f"Le coup qui le punit : {san_fr(board.san(mv))}.")
+        if db.add_exercise(m.fen_after, json.dumps([reply]), theme, "punish", "partie", game_id, m.ply + 1, title,
+                           THEME_HINTS.get(theme, "Ton adversaire vient de faire une erreur : laquelle ?"), expl):
+            n += 1
+    return n
+
+
+PROBLEM_STATUS = {"new": "🆕 Nouveau", "solved": "✅ Réussi", "review": "🔁 À revoir", "due": "⏰ À réviser"}
+
+
+def problem_status(r) -> str:
+    now = int(time.time())
+    if not r["attempts"]:
+        return "new"
+    if r["streak"] == 0:
+        return "review"
+    if r["next_due"] and r["next_due"] <= now:
+        return "due"
+    return "solved"
+
+
+def list_problems(db: Database, theme: str | None = None, source: str | None = None, status: str | None = None) -> list:
+    """Liste filtrée des problèmes (exercices) avec leur statut."""
+    sql, params = "SELECT * FROM exercises WHERE 1=1", []
+    if theme:
+        sql += " AND theme=?"
+        params.append(theme)
+    if source:
+        sql += " AND source=?"
+        params.append(source)
+    sql += " ORDER BY (source='partie') DESC, created DESC"
+    out = []
+    for r in db.query(sql, params):
+        st = problem_status(r)
+        if status and st != status:
+            continue
+        out.append((r, st))
+    return out
+
+
+def problem_stats(db: Database) -> dict:
+    stats: dict = {"total": 0, "by_status": {k: 0 for k in PROBLEM_STATUS}, "by_theme": {}}
+    for r in db.query("SELECT * FROM exercises"):
+        st = problem_status(r)
+        stats["total"] += 1
+        stats["by_status"][st] += 1
+        t = stats["by_theme"].setdefault(r["theme"], {"total": 0, "solved": 0, "attempts": 0, "successes": 0})
+        t["total"] += 1
+        t["solved"] += st in ("solved", "due")
+        t["attempts"] += r["attempts"]
+        t["successes"] += r["successes"]
+    return stats
+
+
+def daily_problem(db: Database) -> Exercise | None:
+    """Le problème du jour : le même toute la journée, de préférence tiré de tes parties et pas encore réussi."""
+    import datetime as _dt
+    rows = db.query("SELECT * FROM exercises WHERE source='partie' AND (attempts=0 OR streak=0) ORDER BY id")
+    if not rows:
+        rows = db.query("SELECT * FROM exercises WHERE attempts=0 OR streak=0 ORDER BY id") or db.query("SELECT * FROM exercises ORDER BY id")
+    if not rows:
+        return None
+    day = _dt.date.today().toordinal()
+    return _row_to_ex(rows[day % len(rows)])
 
 
 def select_exercises(db: Database, count: int = 10, theme: str | None = None, seed: int | None = None) -> list[Exercise]:
@@ -267,19 +373,19 @@ def _wrong_feedback(board: chess.Board, move: chess.Move) -> str:
 def solution_explanation(ex: Exercise) -> str:
     b = ex.board
     mv = chess.Move.from_uci(ex.solution[0])
-    san = san_fr(b.san(mv))
     ideas = describe_move_idea(b, mv)
-    txt = f"La solution : <b>{san}</b> — " + ", ".join(ideas[:3]) + "."
+    txt = f"La solution : <b>{fmt(b, mv)}</b><br>Ce qu'elle fait : " + ", ".join(ideas[:3]) + "."
     if len(ex.solution) > 1:
         bb = b.copy()
-        sans = []
-        for u in ex.solution:
+        steps = []
+        for i, u in enumerate(ex.solution):
             m = chess.Move.from_uci(u)
             if m not in bb.legal_moves:
                 break
-            sans.append(san_fr(bb.san(m)))
+            who = "toi" if i % 2 == 0 else "lui"
+            steps.append(f"{i + 1}) {who} : {fmt(bb, m)}")
             bb.push(m)
-        txt += " Séquence complète : " + " ".join(sans) + "."
+        txt += "<br>Séquence complète :<br>" + "<br>".join(steps)
     if ex.kind == "quiz" and ex.explanation:
         txt = ex.explanation.split("\n", 1)[-1] + " " + txt
     elif ex.explanation:

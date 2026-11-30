@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QListWidget, QListWidgetItem, QPushButton, QTextBrowser, QVBoxLayout, QWidget
 
 from ..lessons import recommended_lessons
+from ..personal_lessons import personal_lessons
 from ..motifs import THEMES
 from ..progress import weakest_themes
 from . import theme
@@ -30,7 +31,8 @@ class LessonsPage(QWidget):
         root.setSpacing(18)
         side = QVBoxLayout()
         side.addWidget(label("Leçons", "h1"))
-        side.addWidget(label("Le programme pour passer de 400 à 1000. Les leçons liées à tes erreurs sont en haut.", "muted", wrap=True))
+        side.addWidget(label("📌 En haut : tes leçons personnalisées, construites à partir de tes propres erreurs. "
+                             "Ensuite : le programme pour passer de 400 à 1000.", "muted", wrap=True))
         self.list = QListWidget()
         self.list.setMinimumWidth(300)
         self.list.setWordWrap(True)
@@ -82,7 +84,7 @@ class LessonsPage(QWidget):
 
     def refresh(self):
         done = self.ctx.db.lessons_done()
-        order = recommended_lessons(weakest_themes(self.ctx.db, 3), set())
+        order = personal_lessons(self.ctx.db) + recommended_lessons(weakest_themes(self.ctx.db, 3), set())
         weak = set(weakest_themes(self.ctx.db, 3))
         self.ordered = order
         cur = self.lesson.id if self.lesson else None
@@ -90,12 +92,16 @@ class LessonsPage(QWidget):
         self.list.clear()
         for l in order:
             mark = "✔ " if l.id in done else ("⭐ " if l.theme in weak else "")
-            it = QListWidgetItem(f"{mark}{l.title}\n{l.level} Elo · {THEMES.get(l.theme, l.theme)}")
+            it = QListWidgetItem(f"{mark}{l.title}\n{self._level(l)} · {THEMES.get(l.theme, l.theme)}")
             self.list.addItem(it)
         self.list.blockSignals(False)
         idx = next((i for i, l in enumerate(order) if l.id == cur), 0)
         self.list.setCurrentRow(idx)
         self._select(idx)
+
+    @staticmethod
+    def _level(l) -> str:
+        return "Leçon personnalisée (tes parties)" if l.level == "perso" else f"{l.level} Elo"
 
     def open_lesson(self, lid: str):
         for i, l in enumerate(self.ordered):
@@ -108,7 +114,7 @@ class LessonsPage(QWidget):
         self.lesson = self.ordered[row]
         self.step_idx = 0
         self.title.setText(self.lesson.title)
-        self.meta.setText(f"Niveau {self.lesson.level} Elo · {self.lesson.summary}")
+        self.meta.setText(f"{self._level(self.lesson)} · {self.lesson.summary}")
         self._show()
 
     def _step(self, d: int):
@@ -145,7 +151,7 @@ class LessonsPage(QWidget):
         weak = set(weakest_themes(self.ctx.db, 3))
         for i, l in enumerate(self.ordered):
             mark = "✔ " if l.id in done else ("⭐ " if l.theme in weak else "")
-            self.list.item(i).setText(f"{mark}{l.title}\n{l.level} Elo · {THEMES.get(l.theme, l.theme)}")
+            self.list.item(i).setText(f"{mark}{l.title}\n{self._level(l)} · {THEMES.get(l.theme, l.theme)}")
 
     def _move(self, d: int):
         st = self.lesson.steps[self.step_idx]

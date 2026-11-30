@@ -26,7 +26,9 @@ la première fois qu'il apparaît.
 Règles absolues :
 - Tu t'appuies UNIQUEMENT sur les faits fournis par le moteur (coups, lignes, évaluations, motifs). \
 N'invente jamais d'autre variante ni de coup qui n'apparaît pas dans les données.
-- Utilise la notation française (R roi, D dame, T tour, F fou, C cavalier), comme dans les données.
+- Utilise la notation française (R roi, D dame, T tour, F fou, C cavalier), comme dans les données, et fais \
+TOUJOURS suivre un coup de sa traduction en mots entre parenthèses, par exemple « Dxd3 (la dame prend le fou en d3) » : \
+le joueur est débutant et ne lit pas encore bien la notation.
 - Ne donne pas d'évaluation chiffrée en centipions ; parle en mots (« tu es mieux », « c'est perdu »...).
 - Ton but est d'apprendre au joueur à RÉFLÉCHIR : explique le raisonnement, les questions à se poser, \
 pas seulement la bonne réponse.
@@ -40,6 +42,8 @@ Coup joué : {played} — classé « {cls} » (chances de gain : {wb:.0f}% avant
 Meilleur coup selon Stockfish : {best}
 Ligne principale du meilleur coup : {best_line}
 Meilleure réponse adverse après le coup joué : {reply_line}
+Réponses possibles de l'adversaire après le coup joué (avec les chances du joueur ensuite) : {opp_replies}
+Autres coups candidats dans la position (avec les chances du joueur) : {alternatives}
 Phase de jeu : {phase}
 Motifs détectés : {motifs}
 
@@ -49,8 +53,8 @@ Brouillon d'explication (faits fiables, à reformuler et enrichir) :
 Rédige l'explication avec exactement ces intertitres en gras, 2 à 4 phrases chacun :
 **Ce qui s'est passé**
 **Pourquoi c'est une erreur**
-**Ce que ton adversaire pouvait faire**
-**Le meilleur coup et son idée**
+**Ce que ton adversaire peut faire maintenant** (ses 2-3 meilleures réponses et ce qu'elles menacent)
+**Le meilleur coup et son idée** (ce qu'il fait, pourquoi il est meilleur, la suite expliquée coup par coup)
 **Ce que tu devais chercher dans cette position**
 **Le réflexe pour ne plus refaire cette erreur**
 Termine par une phrase d'encouragement courte."""
@@ -93,8 +97,17 @@ class AICoach:
 
     def explain_move(self, m: MoveAnalysis) -> str:
         board = chess.Board(m.fen_before)
+        import re
         draft = explain(m)
-        draft_txt = "\n".join(f"- {k}: {v}" for k, v in draft.items() if v)
+        draft_txt = "\n".join(f"- {k}: {re.sub(r'<[^>]+>', ' ', v)}" for k, v in draft.items() if v)
+
+        def cands(items):
+            out = []
+            for it in (items or [])[:3]:
+                out.append(f"{san_fr(it['san'])} ({it['win']:.0f}%" + (f", mat en {abs(it['mate'])}" if it.get('mate') else "")
+                           + ") suite : " + " ".join(san_fr(x) for x in it.get("pv", [])[:5]))
+            return " ; ".join(out) or "-"
+
         motifs = ", ".join(f"{mo['theme']}/{mo['kind']} {mo.get('facts', {})}" for mo in m.motifs) or "aucun"
         prompt = MOVE_PROMPT.format(
             fen=m.fen_before,
@@ -106,6 +119,8 @@ class AICoach:
             best_line=" ".join(san_fr(x) for x in m.best_pv_san[:6]) or "-",
             reply_line=" ".join(san_fr(x) for x in m.reply_pv_san[:6]) or "-",
             phase=m.phase,
+            opp_replies=cands(m.opp_replies),
+            alternatives=cands(m.alternatives),
             motifs=motifs,
             draft=draft_txt,
         )

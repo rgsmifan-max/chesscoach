@@ -10,9 +10,12 @@ from .context import AppContext
 from .dashboard import DashboardPage
 from .games import GamesPage
 from .lessons_page import LessonsPage
+from .openings_page import OpeningsPage
+from .problems_page import ProblemsPage
 from .review import ReviewPage
 from .screen_page import ScreenPage
 from .settings_page import SettingsPage
+from .stats_page import StatsPage
 from .training_page import TrainingPage
 from .widgets import label
 
@@ -21,7 +24,7 @@ class MainWindow(QMainWindow):
     def __init__(self, ctx: AppContext):
         super().__init__()
         self.ctx = ctx
-        self.setWindowTitle("Chess Coach — de 430 à 1000 Elo")
+        self.setWindowTitle(f"Chess Coach {__version__} — de 430 à 1000 Elo")
         self.resize(1360, 860)
         central = QWidget()
         self.setCentralWidget(central)
@@ -46,11 +49,17 @@ class MainWindow(QMainWindow):
         self.lessons = LessonsPage(ctx)
         self.screen = ScreenPage(ctx, self.games)
         self.settings = SettingsPage(ctx)
+        self.stats = StatsPage(ctx)
+        self.openings = OpeningsPage(ctx)
+        self.problems = ProblemsPage(ctx)
         entries = [
             ("dashboard", "🏠  Tableau de bord", self.dashboard),
             ("games", "♟  Mes parties", self.games),
             ("review", "🔍  Analyse", self.review),
+            ("stats", "📊  Statistiques", self.stats),
+            ("openings", "📖  Ouvertures", self.openings),
             ("training", "🎯  Entraînement", self.training),
+            ("problems", "🧩  Problèmes", self.problems),
             ("lessons", "📘  Leçons", self.lessons),
             ("screen", "🖥  Capture d'écran", self.screen),
             ("settings", "⚙  Paramètres", self.settings),
@@ -67,7 +76,7 @@ class MainWindow(QMainWindow):
             self.buttons[key] = b
             self.pages[key] = page
             self.stack.addWidget(page)
-            if key == "lessons":
+            if key in ("stats", "training", "screen"):
                 sv.addSpacing(6)
             sv.addWidget(b)
         sv.addStretch()
@@ -80,6 +89,8 @@ class MainWindow(QMainWindow):
         ctx.trainTheme.connect(self._train)
         ctx.openLesson.connect(self._lesson)
         ctx.navigate.connect(self.go)
+        ctx.openGameAt.connect(self._open_game_at)
+        ctx.solveProblems.connect(self._solve)
         self.go("dashboard")
         self.setWindowIcon(QIcon())
 
@@ -93,7 +104,17 @@ class MainWindow(QMainWindow):
 
     def _data_changed(self):
         self.dashboard.refresh()
-        self.lessons.refresh_marks()
+        self.lessons.refresh()
+        self.stats.mark_dirty()
+        self.openings.mark_dirty()
+
+    def _open_game_at(self, gid: int, ply: int):
+        self.review.load_game(gid, ply + 1)
+        self.go("review")
+
+    def _solve(self, ids: list, title: str):
+        self.go("training")
+        self.training.start_with_ids(list(ids), title)
 
     def _open_game(self, gid: int):
         self.review.load_game(gid)

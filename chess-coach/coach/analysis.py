@@ -61,6 +61,13 @@ class MoveAnalysis:
     phase: str
     motifs: list[dict] = field(default_factory=list)
     explanation: str = ""
+    # v2 : les meilleurs coups possibles AVANT le coup (pour le joueur qui joue) :
+    # [{"san", "uci", "win", "cp", "mate", "pv"}] — win = chances de gain du joueur (0-100)
+    alternatives: list[dict] = field(default_factory=list)
+    # v2 : les meilleures réponses de l'adversaire APRÈS le coup joué :
+    # [{"san", "uci", "win", "cp", "mate", "pv"}] — win = chances de gain du JOUEUR après cette réponse
+    opp_replies: list[dict] = field(default_factory=list)
+    book: bool = False          # coup de théorie (position connue du répertoire d'ouvertures)
 
     @property
     def is_error(self) -> bool:
@@ -68,6 +75,12 @@ class MoveAnalysis:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "MoveAnalysis":
+        """Tolérant : ignore les champs inconnus, complète les champs absents (anciennes analyses)."""
+        known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
+        return cls(**known)
 
 
 @dataclass
@@ -136,6 +149,30 @@ def classify(loss: float, played_is_best: bool, prev_opp_loss: float, best_gain_
     return "blunder"
 
 
+def _line_win(line) -> float:
+    """Chances de gain (0-100) du camp au trait pour une ligne moteur."""
+    if line.mate is not None:
+        return 100.0 if line.mate > 0 else 0.0
+    return win_percent(line.score_cp)
+
+
+def _lines_info(board: chess.Board, lines, invert: bool = False, n_pv: int = 6) -> list[dict]:
+    """Résumé des lignes multipv. invert=True : chances exprimées pour l'autre camp."""
+    out = []
+    for ln in lines:
+        if not ln.best or ln.best not in board.legal_moves:
+            continue
+        w = _line_win(ln)
+        out.append({
+            "san": board.san(ln.best), "uci": ln.best.uci(),
+            "win": round(100 - w if invert else w, 1),
+            "cp": -ln.score_cp if invert else ln.score_cp,
+            "mate": (-ln.mate if invert else ln.mate) if ln.mate is not None else None,
+            "pv": _pv_san(board, ln.pv[:n_pv]),
+        })
+    return out
+
+
 def analyse_game(
     pgn_text: str,
     engine: Engine,
@@ -145,6 +182,7 @@ def analyse_game(
     time_per_move: float = 1.0,
     progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
+    multipv: int = 3,
 ) -> GameAnalysis:
     game = parse_pgn(pgn_text)
     headers = dict(game.headers)
@@ -164,13 +202,19 @@ def analyse_game(
 
     # Une analyse par position : l'éval après le coup N = l'éval avant le coup N+1
     lines = []
+    all_lines = []
     total = len(positions)
     for i, pos in enumerate(positions):
         if should_stop and should_stop():
             raise InterruptedError("Analyse annulée")
-        lines.append(engine.analyse(pos, depth=depth, time=time_per_move, multipv=1)[0])
+        ls = engine.analyse(pos, depth=depth, time=time_per_move, multipv=max(1, multipv))
+        all_lines.append(ls)
+        lines.append(ls[0])
         if progress:
             progress(i + 1, total)
+
+    from .openings import book_set
+    book = book_set([m.uci() for m in moves], positions[0].fen())
 
     result: list[MoveAnalysis] = []
     prev_loss_by_ply: dict[int, float] = {}
@@ -198,6 +242,9 @@ def analyse_game(
         if after_line.mate is not None and after_line.mate > 0 and not (before_line.mate is not None and before_line.mate < 0):
             cls = "blunder" if after_line.mate <= 3 or loss >= 5 else ("mistake" if cls not in ("blunder",) else cls)
         prev_loss_by_ply[i] = loss
+        in_book = i in book
+        if in_book and cls in ("best", "excellent", "good"):
+            cls = "book"
 
         color = "white" if turn == chess.WHITE else "black"
         is_user = (user_color == color) if user_color else True
@@ -230,6 +277,9 @@ def analyse_game(
             classification=cls,
             phase=game_phase(pos),
             motifs=[m.to_dict() for m in motifs],
+            alternatives=_lines_info(pos, all_lines[i]),
+            opp_replies=_lines_info(after, all_lines[i + 1], invert=True),
+            book=in_book,
         ))
     return GameAnalysis(white, black, headers.get("Result", "*"), user_color, result, headers, pgn_text)
 

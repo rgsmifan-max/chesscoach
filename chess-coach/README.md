@@ -4,6 +4,11 @@ Application Windows d'entraînement aux échecs : elle récupère tes parties Ch
 directement à l'écran), les analyse avec **Stockfish**, t'explique tes erreurs en français simple,
 suit ta progression et te crée des exercices à partir de **tes propres erreurs**.
 
+**Nouveautés de la version 2** (détail dans `../CHANGELOG.md`) : coups écrits en mots (« Dxd3 (la dame prend le fou
+en d3) »), explications bien plus détaillées (réponses possibles de l'adversaire, meilleur coup expliqué coup par coup),
+évolution des plans de jeu dans le temps, statistiques détaillées, registre des ouvertures, leçons construites sur tes
+erreurs et page de problèmes à résoudre.
+
 ## Installation (Windows)
 
 **Option 1 — exécutable prêt à l'emploi.** Chaque modification du dossier `chess-coach/` lance le
@@ -43,7 +48,13 @@ La boucle conseillée : *jouer (10-15 min) → analyser → comprendre → s'ent
 | **Coach IA (optionnel)** | Avec une clé API Anthropic, Claude reformule ces explications dans un style plus naturel, rédige un bilan de partie et répond à tes questions sur la position. Il ne reçoit que des faits vérifiés par Stockfish et n'a pas le droit d'inventer des variantes. |
 | **Entraînement** | Exercices « trouve mieux » tirés de tes erreurs, plus une banque thématique générée et vérifiée par Stockfish (mats, fourchettes, clouages, enfilades, captures, menaces, finales) et des quiz d'ouverture. Trois niveaux d'indice et une répétition espacée : un exercice raté revient vite. |
 | **Leçons** | 14 leçons, de 400 à 1000 Elo : méthode Échecs-Captures-Menaces, valeur des pièces, ouverture, répertoire simple, centre, fourchette, clouage, enfilade, mats de base, mat avec dame/tour, sécurité du roi, finales de pions, plan, routine de partie. |
-| **Tableau de bord** | Parties analysées, précision, gaffes par partie, Elo Chess.com, niveau de jeu estimé, courbes de progression, erreurs fréquentes, maîtrise de chaque notion, séance du jour. |
+| **Tableau de bord** | Parties analysées, précision, gaffes par partie, Elo Chess.com, niveau de jeu estimé, courbes de progression, erreurs fréquentes, maîtrise de chaque notion, séance du jour, problème du jour. |
+| **Coups en mots** (v2) | Chaque coup est écrit aussi en français courant : « Dxd3 (la dame prend le fou en d3) », « petit roque », « le pion se transforme en dame »… Réglable : lettres, mots ou les deux. |
+| **Plans de jeu** (v2) | Onglet *Plans* de l'analyse : frise du plan de chaque camp par tranche de 5 coups, courbes d'évolution (chances, matériel, développement, centre, sécurité du roi, mobilité, espace) et verdict de chaque tranche. |
+| **Statistiques** (v2) | Précision par phase et son évolution, perte moyenne, erreurs par moment et par pièce, résultats par couleur / cadence / adversaire / heure / longueur, conversion, mois par mois, plans de jeu, erreurs les plus coûteuses. |
+| **Ouvertures** (v2) | Registre de tes ouvertures (base Lichess CC0) : score, précision, coups de théorie, 1re erreur, idées de l'ouverture, ligne théorique à rejouer, répertoire conseillé. |
+| **Leçons sur tes erreurs** (v2) | Une leçon par thème faible, construite avec tes propres positions (question puis réponse expliquée). |
+| **Problèmes** (v2) | Tous les problèmes filtrables par thème / source / statut, problèmes « punis-le ! » tirés des erreurs adverses, problème du jour. |
 
 ## Architecture
 
@@ -55,7 +66,12 @@ chess-coach/
 │   ├── analysis.py         analyse d'une partie : évaluation, classification, précision
 │   ├── motifs.py           détection des motifs tactiques et stratégiques
 │   ├── chessutil.py        échange statique (SEE), pièces en prise, notation française
+│   ├── notation.py         coups en mots (« la dame prend le fou en d3 »)
 │   ├── explain.py          explications pédagogiques (sans IA, à partir des faits du moteur)
+│   ├── plans.py            plans de jeu et indicateurs au fil de la partie
+│   ├── stats.py            statistiques détaillées
+│   ├── openings.py         reconnaissance et registre des ouvertures
+│   ├── personal_lessons.py leçons construites à partir de tes erreurs
 │   ├── llm.py              coach IA (Claude) : reformulation, bilan, questions
 │   ├── chesscom.py         API publique Chess.com
 │   ├── vision.py           détection d'échiquier, reconnaissance des pièces, reconstitution des coups
@@ -66,10 +82,11 @@ chess-coach/
 │   ├── stockfish_dl.py     téléchargement automatique de Stockfish
 │   ├── service.py          « analyser et enregistrer » (utilisé par l'interface et les tests)
 │   ├── data/puzzles.json   banque d'exercices (générée par tools/generate_puzzles.py)
-│   └── ui/                 interface : board, review, games, training_page, lessons_page,
-│                           screen_page, dashboard, settings_page, main_window, theme
-├── tools/generate_puzzles.py
-└── tests/                  23 tests (moteur, motifs, analyse, vision, base, entraînement, interface)
+│   ├── data/openings.json  ouvertures Lichess (générées par tools/build_openings.py, CC0)
+│   └── ui/                 interface : board, review, games, training_page, lessons_page, stats_page,
+│                           openings_page, problems_page, screen_page, dashboard, settings_page, main_window, theme
+├── tools/generate_puzzles.py, tools/build_openings.py
+└── tests/                  35 tests (moteur, motifs, analyse, vision, base, entraînement, v2, interface)
 ```
 
 Choix techniques :
@@ -92,6 +109,12 @@ pip install -r requirements-dev.txt
 QT_QPA_PLATFORM=offscreen python -m pytest -q tests      # Stockfish doit être installé
 python tools/generate_puzzles.py <chemin_stockfish> 10    # (re)générer la banque d'exercices
 ```
+
+## Mises à jour futures
+
+Le fichier `../CLAUDE.md` décrit l'architecture, les règles (migrations de base, versions de cache) et les idées pour
+la suite : une future mise à jour peut partir de là sans tout recommencer. Les données existantes sont conservées
+(migrations automatiques) et les anciennes analyses peuvent être réanalysées en un clic.
 
 ## Limites connues
 

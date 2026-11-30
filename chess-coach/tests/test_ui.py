@@ -35,7 +35,7 @@ def test_main_window(engine, tmp_path, monkeypatch):
     win = MainWindow(ctx)
     win.show()
     _pump(app)
-    for key in ("dashboard", "games", "review", "training", "lessons", "screen", "settings"):
+    for key in ("dashboard", "games", "review", "stats", "openings", "training", "problems", "lessons", "screen", "settings"):
         win.go(key)
         _pump(app, 3)
     # Analyse : navigation et variantes
@@ -64,7 +64,33 @@ def test_main_window(engine, tmp_path, monkeypatch):
     tr.hint()
     tr.show_solution()
     tr.next_exercise()
-    # Leçons
+    # v2 : plans de jeu, statistiques, ouvertures, problèmes
+    win._open_game(gid)
+    assert rv.plans and rv.plans["segments"]
+    rv.tabs.setCurrentIndex(3)
+    for i in range(rv.metric_box.count()):
+        rv.metric_box.setCurrentIndex(i)
+        _pump(app, 1)
+    rv._segment_clicked(len(rv.plans["segments"]) - 1)
+    assert rv.ply == rv.plans["segments"][-1]["start_ply"] + 1
+    assert not rv.outdated.isVisible()
+    assert "en mots" in rv.coach_view.toHtml()
+    win.go("stats")
+    win.stats.refresh()
+    _pump(app, 3)
+    win.go("openings")
+    assert win.openings.table.rowCount() >= 1 and win.openings.cur is not None
+    win.openings._step(-999)
+    win.openings._step(1)
+    win.go("problems")
+    assert win.problems.table.rowCount() >= 1
+    win.problems.daily()
+    assert win.stack.currentWidget() is win.training and win.training.ex is not None
+    ctx.openGameAt.emit(gid, 2)
+    assert win.stack.currentWidget() is win.review and rv.ply == 3
+    # Leçons (dont leçons personnalisées en tête de liste)
+    win.go("lessons")
+    assert win.lessons.ordered[0].id.startswith("perso_")
     win._lesson("fourchette")
     assert win.lessons.lesson.id == "fourchette"
     win.lessons._step(1)

@@ -88,7 +88,11 @@ class DashboardPage(QWidget):
         self.btn_lesson.clicked.connect(self._open_lesson)
         self.btn_last = QPushButton("♟ Revoir ma dernière partie")
         self.btn_last.clicked.connect(self._open_last)
-        for b in (self.btn_train, self.btn_lesson, self.btn_last):
+        self.btn_daily = QPushButton("☀ Problème du jour")
+        self.btn_daily.clicked.connect(self._daily)
+        self.btn_stats = QPushButton("📊 Mes statistiques")
+        self.btn_stats.clicked.connect(lambda: self.ctx.navigate.emit("stats"))
+        for b in (self.btn_train, self.btn_daily, self.btn_lesson, self.btn_last, self.btn_stats):
             trow.addWidget(b)
         trow.addStretch()
         today.lay.addLayout(trow)
@@ -198,6 +202,12 @@ class DashboardPage(QWidget):
             "1) Joue 1 à 3 parties en 10 minutes sur Chess.com.  2) Importe-les et lis les explications du coach "
             "sur tes erreurs.  3) Fais une série d'exercices ciblés.  Focus du moment : "
             + ", ".join(THEMES.get(t, t) for t in weak) + ".")
+
+    def _daily(self):
+        from ..training import daily_problem
+        ex = daily_problem(self.ctx.db)
+        if ex:
+            self.ctx.solveProblems.emit([ex.id], "☀ Le problème du jour")
 
     def _open_lesson(self):
         if self._lesson_id:

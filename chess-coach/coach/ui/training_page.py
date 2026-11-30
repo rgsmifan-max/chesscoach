@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QListWidget, QListWidgetI
 
 from ..motifs import THEMES
 from ..progress import weakest_themes
-from ..training import THEME_HINTS, check_move, select_exercises, solution_explanation
+from ..training import THEME_HINTS, check_move, get_exercise, select_exercises, solution_explanation
 from . import theme
 from .board import ChessBoardWidget
 from .widgets import Card, label
@@ -121,6 +121,21 @@ class TrainingPage(QWidget):
             self.queue_list.addItem(it)
         self.next_exercise()
 
+    def start_with_ids(self, ids: list[int], title: str = ""):
+        """Démarre une série avec des problèmes précis (page Problèmes, problème du jour)."""
+        self.exercises = [ex for i in ids if (ex := get_exercise(self.ctx.db, i))]
+        self.idx = -1
+        self.score = 0
+        self.done_count = 0
+        if not self.exercises:
+            return
+        self.queue_list.clear()
+        for ex in self.exercises:
+            self.queue_list.addItem(QListWidgetItem(("📌 " if ex.source == "partie" else "🧩 ") + ex.title))
+        self.next_exercise()
+        if title:
+            self.session_lbl.setText(f"{title} · {self.session_lbl.text()}")
+
     def next_exercise(self):
         if not self.exercises:
             self.start_session()
@@ -148,6 +163,8 @@ class TrainingPage(QWidget):
         side = "Blancs" if self.cur_board.turn == chess.WHITE else "Noirs"
         if ex.theme == "mat":
             task = f"Les {side} jouent et font mat."
+        elif ex.kind == "punish":
+            task = f"Les {side} jouent. Ton adversaire vient de se tromper : trouve le coup qui le punit !"
         elif ex.kind == "quiz":
             task = f"Les {side} jouent : quel coup respecte les principes ?"
         elif ex.source == "partie":
