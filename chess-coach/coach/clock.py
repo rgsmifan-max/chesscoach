@@ -39,9 +39,22 @@ def parse_clocks(pgn: str) -> tuple[list[float | None], tuple[int, int] | None]:
     tc = parse_time_control(game.headers.get("TimeControl"))
     out: list[float | None] = []
     for node in game.mainline():
-        m = _CLK.search(node.comment or "")
-        out.append(int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None)
+        out.append(_node_clock(node))
     return out, tc
+
+
+def _node_clock(node) -> float | None:
+    """Pendule d'un coup ; compatible avec toutes les versions de python-chess (comment / comments / clock())."""
+    try:
+        c = node.clock()
+        if c is not None:
+            return float(c)
+    except Exception:  # noqa: BLE001
+        pass
+    texts = getattr(node, "comments", None)
+    text = " ".join(texts) if isinstance(texts, (list, tuple)) else str(getattr(node, "comment", "") or "")
+    m = _CLK.search(text)
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None
 
 
 def time_spent(clocks: list[float | None], tc: tuple[int, int] | None) -> list[float | None]:
