@@ -1,5 +1,16 @@
 # Journal des versions — Chess Coach
 
+## 2.3.0 — 07/12/2026
+
+### Ta gestion du temps (Statistiques)
+- Nouvelle carte « ⏱ Ma gestion du temps », calculée avec la pendule des parties Chess.com (`[%clk]`) :
+  temps moyen par coup (par phase), part de coups joués en moins de 5 s, erreurs sur coups rapides contre coups
+  réfléchis, parties perdues au temps, graphique « part d'erreurs selon le temps passé », et des conseils simples
+  (« 67 % de tes erreurs sont jouées en moins de 5 secondes… »). Les erreurs en zeitnot (moins de 10 % du temps)
+  sont aussi comparées.
+- Fonctionne aussi sur les parties déjà analysées (rien à réanalyser). Technique : `clock.py` (`parse_clocks`,
+  `time_spent`, `game_clock_stats` en cache `clock` v1, `clock_stats`, `clock_advice`), 2 tests (46 au total).
+
 ## 2.2.0 — 07/12/2026
 
 ### Jouer contre un bot (nouvelle page « ♞ Jouer contre le bot »)

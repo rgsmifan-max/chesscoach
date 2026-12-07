@@ -421,6 +421,35 @@ class StatsPage(QWidget):
         c3.lay.addWidget(ch)
         lay.addWidget(c3)
 
+        # ----- gestion du temps (parties avec pendule)
+        try:
+            from ..clock import FAST, clock_stats
+            cs = clock_stats(self.ctx.db)
+        except Exception:  # noqa: BLE001
+            cs = None
+        if cs:
+            c5 = Card("⏱ Ma gestion du temps")
+            c5.lay.addWidget(label(f"D'après la pendule de {cs['games']} partie(s) ({cs['moves']} de tes coups).", "muted", wrap=True))
+            row = QHBoxLayout()
+            fe, se = cs["fast_error_rate"], cs["slow_error_rate"]
+            row.addWidget(StatCard("Temps moyen par coup", f"{cs['avg_spent']:.0f} s",
+                                   " · ".join(f"{k} {v:.0f} s" for k, v in cs["by_phase"].items())))
+            row.addWidget(StatCard(f"Coups joués en moins de {FAST} s", f"{cs['fast_share']:.0f}%",
+                                   "plus c'est haut, plus tu joues « à l'instinct »"))
+            row.addWidget(StatCard("Erreurs : coups rapides / réfléchis",
+                                   f"{fe:.0f}% / {se:.0f}%" if fe is not None and se is not None else "—",
+                                   "part de coups qui sont des erreurs"))
+            row.addWidget(StatCard("Parties perdues au temps", str(cs["lost_on_time"]), ""))
+            c5.lay.addLayout(row)
+            bc = BarChart("Part d'erreurs selon le temps passé sur le coup", "%")
+            bc.set_items([(b["name"], b["error_rate"] or 0, theme.BAD if (b["error_rate"] or 0) >= 15 else theme.WARN)
+                          for b in cs["buckets"] if b["moves"] >= 3])
+            bc.setMinimumHeight(200)
+            c5.lay.addWidget(bc)
+            for t in cs["advice"][:3]:
+                c5.lay.addWidget(label("• " + t, wrap=True))
+            lay.addWidget(c5)
+
         # ----- à retenir (3 phrases max)
         c4 = Card("🧠 À retenir")
         for t in s["insights"][:3]:

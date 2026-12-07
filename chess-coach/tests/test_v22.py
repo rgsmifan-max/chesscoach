@@ -84,3 +84,40 @@ def test_bot_results_and_suggestion(db):
     bid = rows[0]["id"]
     db.set_bot_game_analysis(bid, 42)
     assert db.bot_games()[0]["game_id"] == 42
+
+
+CLOCK_PGN = """[Event "Live Chess"]
+[White "MonPseudo"]
+[Black "Adversaire"]
+[Result "0-1"]
+[TimeControl "180+2"]
+
+1. e4 {[%clk 0:03:01]} 1... e5 {[%clk 0:03:00]} 2. Nf3 {[%clk 0:02:58]} 2... Nc6 {[%clk 0:02:59]}
+3. Bc4 {[%clk 0:02:50]} 3... Nd4 {[%clk 0:02:55]} 4. Nxe5 {[%clk 0:02:49.5]} 4... Qg5 {[%clk 0:02:40]}
+5. Nxf7 {[%clk 0:02:50]} 5... Qxg2 {[%clk 0:02:35]} 6. Rf1 {[%clk 0:02:30]} 6... Qxe4+ {[%clk 0:02:30]}
+7. Be2 {[%clk 0:02:31]} 7... Nf3# {[%clk 0:02:20]} 0-1"""
+
+
+def test_parse_clocks():
+    from coach.clock import parse_clocks, parse_time_control, time_spent
+    assert parse_time_control("600+5") == (600, 5) and parse_time_control("1/86400") is None
+    clocks, tc = parse_clocks(CLOCK_PGN)
+    assert tc == (180, 2) and len(clocks) == 14 and clocks[0] == 181 and clocks[6] == 169.5
+    spent = time_spent(clocks, tc)
+    assert spent[0] == 1 and spent[2] == 5  # 181 - 178 + 2
+    assert abs(spent[6] - 2.5) < 1e-6  # Cxe5 : 170 - 169.5 + 2 = joué vite
+
+
+def test_clock_stats(db, tmp_path):
+    from coach.clock import clock_stats, game_clock_stats
+    from coach.config import Settings
+    from coach.service import analyse_and_store
+    s = Settings(chesscom_username="MonPseudo", analysis_depth=8, analysis_time=0.05, engine_threads=1)
+    assert clock_stats(db) is None
+    gid = analyse_and_store(db, s, CLOCK_PGN, played_at=1)
+    gs = game_clock_stats(db, gid)
+    assert gs and gs["base"] == 180 and len(gs["rows"]) == 7 and all(r["spent"] is not None for r in gs["rows"])
+    st = clock_stats(db)
+    assert st["games"] == 1 and st["moves"] == 7 and st["advice"]
+    assert sum(b["moves"] for b in st["buckets"]) == 7
+    assert db.cache_get(gid, "clock", 1) is not None

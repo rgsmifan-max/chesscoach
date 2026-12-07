@@ -10,7 +10,7 @@ Tout le code est dans `chess-coach/`. L'interface et tous les textes sont **en f
 ```bash
 cd chess-coach
 pip install -r requirements-dev.txt
-QT_QPA_PLATFORM=offscreen python -m pytest -q tests     # 44 tests, ~70 s, Stockfish requis
+QT_QPA_PLATFORM=offscreen python -m pytest -q tests     # 46 tests, ~70 s, Stockfish requis
 python main.py                                           # lancer l'application
 ```
 
@@ -40,6 +40,7 @@ Le workflow `.github/workflows/chess-coach-windows.yml` lance les tests sur Wind
 | `lessons.py` | Programme de leçons fixes (14 leçons) |
 | `training.py` | Exercices (« trouve mieux », « punis-le », banque), répétition espacée, problème du jour, liste/filtre des problèmes, `select_exercises(themes=, source=)`, `theme_counts` |
 | `bot.py` | Bot à niveau Elo : `BotPlayer` (≥ 1320 : UCI_LimitStrength ; dessous : multipv + température + gaffes de débutant + théorie d'ouverture + préférences « humaines »), `game_outcome`, `make_pgn`, `check_user_move` (gaffe ?), `suggest_level` |
+| `clock.py` | Gestion du temps : pendule `[%clk]` des PGN, temps passé par coup, erreurs rapides / en zeitnot, pertes au temps (cache `clock`, `CLOCK_VERSION`) |
 | `solving.py` | Résolution de problèmes : `guided_steps` (méthode en 5 questions appliquée à la position) et `deep_solution` (explication complète d'une solution via Stockfish : pourquoi c'est le meilleur, essais réfutés, réponses adverses, coup suivant, suite commentée) |
 | `progress.py` | Maîtrise des notions, Elo estimé, `theme_history` (niveau de chaque notion dans le temps, non saturé : 100·e^(−0,7·erreurs/partie)), `before_after` (début vs maintenant) |
 | `db.py` | SQLite (`%APPDATA%\ChessCoach\coach.db`), **migrations versionnées**, cache |
@@ -60,7 +61,7 @@ Signaux globaux (`ui/context.py`) : `dataChanged`, `openGame(gid)`, `openGameAt(
   - Changement du contenu de l'analyse → incrémenter `ANALYSIS_VERSION` (`db.py`) : les parties plus anciennes
     sont signalées « à réanalyser » (bouton dans Analyse et dans Mes parties).
   - Changement du calcul des plans / stats / ouvertures → incrémenter `PLANS_VERSION` (`plans.py`),
-    `GSTATS_VERSION` (`stats.py`) ou `OPENINGS_VERSION` (`openings.py`) : les caches sont recalculés tout seuls.
+    `GSTATS_VERSION` (`stats.py`), `CLOCK_VERSION` (`clock.py`) ou `OPENINGS_VERSION` (`openings.py`) : les caches sont recalculés tout seuls.
 - Chaque nouvelle fonctionnalité a un test dans `tests/` (voir `tests/test_v2.py`, `tests/test_v21.py`, `tests/test_v22.py`), et la page Qt est ajoutée au
   test de fumée `tests/test_ui.py`.
 - Mettre à jour `CHANGELOG.md` et ce fichier à chaque version.
@@ -74,7 +75,6 @@ Signaux globaux (`ui/context.py`) : `dataChanged`, `openGame(gid)`, `openGameAt(
 - Banque d'exercices plus grande : la base Lichess des puzzles (CC0) serait idéale mais `database.lichess.org` est bloqué
   dans l'environnement cloud ; `tools/generate_puzzles.py [stockfish] [minutes]` ajoute des exercices générés par Stockfish.
 
-- Suivi du temps à la pendule (les PGN Chess.com contiennent `[%clk]`) : erreurs en zeitnot, temps moyen par coup.
 - Statistiques des ouvertures de l'adversaire (ce qu'on te joue le plus et comment tu y réponds).
 - Répertoire d'ouvertures personnel : enregistrer « mes coups » et s'entraîner à les rejouer (quiz).
 - Export PDF du bilan d'une partie / du bilan mensuel.
