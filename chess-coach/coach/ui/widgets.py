@@ -43,10 +43,65 @@ class StatCard(Card):
         self.sub.setText(sub)
 
 
+TREND_STYLE = {"up": ("↗", theme.GOOD, "ça progresse"), "down": ("↘", theme.BAD, "ça recule"),
+               "flat": ("→", theme.MUTED, "stable"), "new": ("○", theme.MUTED, "pas assez de parties")}
+
+
+class Sparkline(QWidget):
+    """Mini-courbe sans axes (évolution d'une valeur 0-100 dans le temps)."""
+
+    def __init__(self, points=None, color: str = theme.ACCENT2, width: int = 120, labels=None):
+        super().__init__()
+        self.points = list(points or [])
+        self.labels = list(labels or [])
+        self.color = color
+        self.setFixedSize(width, 26)
+        self.setMouseTracking(True)
+
+    def set_points(self, points, color=None, labels=None):
+        self.points = list(points or [])
+        if color:
+            self.color = color
+        if labels is not None:
+            self.labels = list(labels)
+        self.update()
+
+    def paintEvent(self, _):
+        pts = [p for p in self.points if p is not None]
+        if len(pts) < 2:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width() - 6, self.height() - 6
+        p.setPen(QPen(QColor(theme.BORDER), 1, Qt.DotLine))
+        p.drawLine(QPointF(3, 3 + h / 2), QPointF(3 + w, 3 + h / 2))
+        path = QPainterPath()
+        n = len(pts)
+        coords = [QPointF(3 + w * i / (n - 1), 3 + h * (1 - max(0, min(100, v)) / 100)) for i, v in enumerate(pts)]
+        path.moveTo(coords[0])
+        for c in coords[1:]:
+            path.lineTo(c)
+        p.setPen(QPen(QColor(self.color), 2))
+        p.drawPath(path)
+        p.setBrush(QColor(self.color))
+        p.drawEllipse(coords[-1], 2.5, 2.5)
+        p.end()
+
+    def mouseMoveEvent(self, e):
+        pts = self.points
+        if len(pts) < 2:
+            return
+        i = round((e.position().x() - 3) / max(1, self.width() - 6) * (len(pts) - 1))
+        i = max(0, min(len(pts) - 1, i))
+        lbl = self.labels[i] if i < len(self.labels) else ""
+        QToolTip.showText(e.globalPosition().toPoint(), f"{lbl} : niveau {pts[i]}/100", self)
+
+
 class MasteryRow(QWidget):
     STATUS_COLORS = {"maîtrisé": theme.GOOD, "en progrès": theme.WARN, "à travailler": theme.BAD, "à découvrir": theme.MUTED}
 
-    def __init__(self, name: str, mastery: int, status: str, detail: str = ""):
+    def __init__(self, name: str, mastery: int, status: str, detail: str = "", history=None, trend: str | None = None,
+                 labels=None):
         super().__init__()
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 2, 0, 2)
@@ -66,8 +121,32 @@ class MasteryRow(QWidget):
         lay.addWidget(n)
         lay.addWidget(bar, 1)
         lay.addWidget(st)
+        if history is not None:
+            arrow, tcol, txt = TREND_STYLE.get(trend or "new", TREND_STYLE["new"])
+            sp = Sparkline(history, tcol, labels=labels)
+            sp.setToolTip("Évolution dans tes parties (survole la courbe)")
+            lay.addWidget(sp)
+            tl = label(f"{arrow} {txt}")
+            tl.setStyleSheet(f"color: {tcol}; font-size: 12px;")
+            tl.setMinimumWidth(150)
+            lay.addWidget(tl)
         if detail:
             self.setToolTip(detail)
+
+
+class CompareCard(Card):
+    """« Avant → maintenant » pour un chiffre clé, avec une flèche verte (mieux) ou rouge (moins bien)."""
+
+    def __init__(self, name: str, before: float, now: float, suffix: str, trend: str, decimals: int = 0):
+        super().__init__()
+        arrow, col, _ = TREND_STYLE.get(trend, TREND_STYLE["flat"])
+        word = {"up": "mieux", "down": "moins bien", "flat": "pareil"}.get(trend, "")
+        self.lay.addWidget(label(name, "statLabel"))
+        v = label(f"{now:.{decimals}f}{suffix}  <span style='color:{col}'>{arrow}</span>", "statValue")
+        self.lay.addWidget(v)
+        sub = label(f"avant : {before:.{decimals}f}{suffix} · <b style='color:{col}'>{word}</b>", "muted", wrap=True)
+        sub.setStyleSheet("font-size: 12px;")
+        self.lay.addWidget(sub)
 
 
 class LineChart(QWidget):

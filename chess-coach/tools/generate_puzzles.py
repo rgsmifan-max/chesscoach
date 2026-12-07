@@ -22,7 +22,8 @@ from coach.engine import Engine  # noqa: E402
 from coach.motifs import _is_back_rank_mate, fork_targets, line_motif  # noqa: E402
 
 OUT = Path(__file__).resolve().parent.parent / "coach" / "data" / "puzzles.json"
-TARGET = {"mat": 30, "fourchette": 25, "clouage": 15, "enfilade": 10, "capture_manquee": 25, "menaces": 15, "finale": 15}
+TARGET = {"mat": 70, "fourchette": 60, "clouage": 40, "enfilade": 30, "capture_manquee": 60, "menaces": 45, "finale": 40,
+          "securite_roi": 35}
 
 
 def semi_random_game(engine, rng):
@@ -53,7 +54,16 @@ def classify(b, line1, line2):
     if line1.mate is not None:
         return None
     gap = line1.score_cp - (line2.score_cp if line2 else -10000)
-    if gap < 250 or line1.score_cp < 150:
+    if gap < 250:
+        return None
+    if line1.score_cp < 150:
+        # Défense unique : le meilleur coup tient la position, les autres perdent
+        if line1.score_cp > -100 and (line2 is None or line2.score_cp < -300 or line2.mate is not None):
+            nb = b.copy(stack=False)
+            if not b.is_check():
+                nb.push(chess.Move.null())
+                if any(nb.gives_check(m) and _mates(nb, m) for m in nb.legal_moves):
+                    return "securite_roi", "defend_mate"
         return None
     if fork_targets(b, best):
         return "fourchette", "fork"
@@ -62,6 +72,16 @@ def classify(b, line1, line2):
         return lm[0], lm[0]
     if b.is_capture(best) and see(b, best) >= 2:
         return "capture_manquee", "free_piece"
+    # L'adversaire menace un mat en 1 : le seul coup qui sauve le roi
+    if not b.is_check():
+        nb = b.copy(stack=False)
+        nb.push(chess.Move.null())
+        for mv in nb.legal_moves:
+            if nb.gives_check(mv):
+                t = nb.copy(stack=False)
+                t.push(mv)
+                if t.is_checkmate():
+                    return "securite_roi", "defend_mate"
     # Une de mes pièces est attaquée et le coup la sauve / crée une contre-menace
     hang = hanging_pieces(b, me, 2)
     if hang:
@@ -72,9 +92,15 @@ def classify(b, line1, line2):
     return None
 
 
+def _mates(b, m):
+    t = b.copy(stack=False)
+    t.push(m)
+    return t.is_checkmate()
+
+
 def endgame_positions(rng):
     """Finales simples roi+pions générées aléatoirement."""
-    for _ in range(200):
+    for _ in range(2000):
         b = chess.Board(None)
         sqs = rng.sample(range(8, 56), 5)
         b.set_piece_at(rng.choice(range(0, 64)), chess.Piece(chess.KING, chess.WHITE))

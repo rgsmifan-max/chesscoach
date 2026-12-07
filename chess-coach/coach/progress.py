@@ -146,3 +146,112 @@ def elo_goal_text(current: int, target: int = 1000) -> str:
     if current < 800:
         return ("Prochaine étape : 800. Travaille les fourchettes, les clouages et les mats simples, et roque toujours tôt.")
     return ("Dernière ligne droite vers 1000 : repère les menaces adverses à chaque coup et apprends à construire un plan.")
+
+
+# ---------------------------------------------------------------------------
+# Évolution dans le temps (notions et chiffres clés)
+# ---------------------------------------------------------------------------
+TREND_FR = {"up": "↗ ça progresse", "down": "↘ ça recule", "flat": "→ stable", "new": "○ pas assez de parties"}
+
+
+def _game_score(errors: float, games: int) -> float:
+    """Niveau « en partie » sur une notion : 100 = aucune erreur, 50 = une erreur par partie, 25 = deux...
+
+    La courbe ne tombe jamais à zéro : passer de 4 erreurs par partie à 2 se voit (6 → 25).
+    """
+    import math
+    return 100 * math.exp(-0.7 * errors / games) if games else 0.0
+
+
+def theme_history(db: Database, window: int = 10, max_points: int = 12) -> dict:
+    """Maîtrise de chaque notion au fil du temps, calculée sur tes parties.
+
+    Pour chaque point, on regarde la fenêtre des `window` dernières parties jouées à ce moment-là.
+    Retourne {"labels": [...dates...], "dates": [...], "themes": {theme: {"label", "points", "before", "now", "delta",
+    "trend"}}}.
+    """
+    games = db.query("SELECT id, played_at FROM games ORDER BY played_at ASC, id ASC")
+    n = len(games)
+    out: dict = {"labels": [], "dates": [], "themes": {}, "games": n}
+    if not n:
+        for t, lbl in THEMES.items():
+            out["themes"][t] = {"label": lbl, "points": [], "before": None, "now": None, "delta": 0, "trend": "new"}
+        return out
+    index = {g["id"]: i for i, g in enumerate(games)}
+    per_game = [defaultdict(float) for _ in games]
+    raw = [defaultdict(int) for _ in games]
+    for r in db.query("SELECT game_id, theme, severity FROM motif_events"):
+        i = index.get(r["game_id"])
+        if i is not None:
+            per_game[i][r["theme"]] += 1  # nombre d'erreurs (même mesure que le texte « erreurs par partie »)
+            raw[i][r["theme"]] += 1
+    w = max(3, min(window, n))
+    ends = list(range(w, n + 1))
+    if len(ends) > max_points:
+        step = (len(ends) - 1) / (max_points - 1)
+        ends = sorted({ends[round(k * step)] for k in range(max_points)})
+    import datetime as _dt
+    for e in ends:
+        d = games[e - 1]["played_at"]
+        out["dates"].append(d)
+        out["labels"].append(_dt.datetime.fromtimestamp(d).strftime("%d/%m") if d else f"partie {e}")
+    for t, lbl in THEMES.items():
+        pts = []
+        for e in ends:
+            errs = sum(per_game[i].get(t, 0.0) for i in range(e - w, e))
+            pts.append(round(_game_score(errs, w)))
+        before = now = epg_before = epg_now = None
+        delta, trend = 0, "new"
+        if n >= 6:
+            k = max(3, min(10, n // 2))
+            before = round(_game_score(sum(per_game[i].get(t, 0.0) for i in range(k)), k))
+            now = round(_game_score(sum(per_game[i].get(t, 0.0) for i in range(n - k, n)), k))
+            epg_before = sum(raw[i].get(t, 0) for i in range(k)) / k
+            epg_now = sum(raw[i].get(t, 0) for i in range(n - k, n)) / k
+            delta = now - before
+            trend = "up" if delta >= 8 else "down" if delta <= -8 else "flat"
+        out["themes"][t] = {"label": lbl, "points": pts, "before": before, "now": now, "delta": delta, "trend": trend,
+                            "epg_before": epg_before, "epg_now": epg_now}
+    return out
+
+
+def before_after(db: Database) -> dict | None:
+    """Compare tes premières parties et tes dernières : précision, gaffes, score, Elo.
+
+    Retourne None s'il n'y a pas assez de parties (au moins 4).
+    """
+    games = db.query("SELECT * FROM games ORDER BY played_at ASC, id ASC")
+    n = len(games)
+    if n < 4:
+        return None
+    k = max(2, min(10, n // 2))
+    first, last = games[:k], games[-k:]
+
+    def avg(rows, f):
+        vals = [f(r) for r in rows]
+        vals = [v for v in vals if v is not None]
+        return sum(vals) / len(vals) if vals else None
+
+    def score(r):
+        return {"win": 100.0, "draw": 50.0, "loss": 0.0}.get(r["user_result"] or "")
+
+    def errors(r):
+        return (r["blunders"] or 0) + (r["mistakes"] or 0)
+
+    items = [
+        ("accuracy", "Précision", "%", True, avg(first, lambda r: r["accuracy"]), avg(last, lambda r: r["accuracy"]), 3),
+        ("blunders", "Gaffes par partie", "", False, avg(first, lambda r: r["blunders"] or 0),
+         avg(last, lambda r: r["blunders"] or 0), 0.3),
+        ("errors", "Erreurs + gaffes par partie", "", False, avg(first, errors), avg(last, errors), 0.5),
+        ("score", "Score (victoires)", "%", True, avg(first, score), avg(last, score), 8),
+        ("rating", "Elo Chess.com", "", True, avg(first, lambda r: r["user_rating"]), avg(last, lambda r: r["user_rating"]), 15),
+    ]
+    out = []
+    for key, name, suffix, higher_better, b, a, thr in items:
+        if b is None or a is None:
+            continue
+        d = a - b
+        better = d > 0 if higher_better else d < 0
+        trend = "flat" if abs(d) < thr else ("up" if better else "down")
+        out.append({"key": key, "name": name, "suffix": suffix, "before": b, "now": a, "delta": d, "trend": trend})
+    return {"k": k, "n": n, "items": out}

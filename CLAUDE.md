@@ -10,7 +10,7 @@ Tout le code est dans `chess-coach/`. L'interface et tous les textes sont **en f
 ```bash
 cd chess-coach
 pip install -r requirements-dev.txt
-QT_QPA_PLATFORM=offscreen python -m pytest -q tests     # 35 tests, ~45 s, Stockfish requis
+QT_QPA_PLATFORM=offscreen python -m pytest -q tests     # 39 tests, ~45 s, Stockfish requis
 python main.py                                           # lancer l'application
 ```
 
@@ -38,11 +38,13 @@ Le workflow `.github/workflows/chess-coach-windows.yml` lance les tests sur Wind
 | `openings.py` | Reconnaissance des ouvertures (données Lichess CC0 dans `data/openings.json`), traductions FR, fiches d'idées, registre de tes ouvertures |
 | `personal_lessons.py` | Leçons construites à partir des erreurs du joueur (théorie détaillée par thème + ses positions en question/réponse) |
 | `lessons.py` | Programme de leçons fixes (14 leçons) |
-| `training.py` | Exercices (« trouve mieux », « punis-le », banque), répétition espacée, problème du jour, liste/filtre des problèmes |
+| `training.py` | Exercices (« trouve mieux », « punis-le », banque), répétition espacée, problème du jour, liste/filtre des problèmes, `select_exercises(themes=, source=)`, `theme_counts` |
+| `solving.py` | Résolution de problèmes : `guided_steps` (méthode en 5 questions appliquée à la position) et `deep_solution` (explication complète d'une solution via Stockfish : pourquoi c'est le meilleur, essais réfutés, réponses adverses, coup suivant, suite commentée) |
+| `progress.py` | Maîtrise des notions, Elo estimé, `theme_history` (niveau de chaque notion dans le temps, non saturé : 100·e^(−0,7·erreurs/partie)), `before_after` (début vs maintenant) |
 | `db.py` | SQLite (`%APPDATA%\ChessCoach\coach.db`), **migrations versionnées**, cache |
 | `service.py` | `analyse_and_store`, `reanalyse` |
 | `llm.py` | Coach IA optionnel (Claude) : ne reformule que des faits vérifiés par Stockfish |
-| `ui/` | Pages Qt : `review` (onglets Coach / Coups / Bilan / Plans), `stats_page`, `openings_page`, `problems_page`, `training_page`, `lessons_page`, `dashboard`, `games`, `screen_page`, `settings_page`, `widgets` (graphiques : `LineChart`, `MultiLineChart`, `BarChart`, `PlanTimeline`, `HBarList`) |
+| `ui/` | Pages Qt : `review` (onglets Coach / Coups / Bilan / Plans), `stats_page` (vue simple + détails repliés), `training_page` (onglets Choisir / Méthode guidée / Explication), `openings_page`, `problems_page`, `training_page`, `lessons_page`, `dashboard`, `games`, `screen_page`, `settings_page`, `widgets` (graphiques : `LineChart`, `MultiLineChart`, `BarChart`, `PlanTimeline`, `HBarList`, `Sparkline`, `CompareCard`, `MasteryRow` avec tendance) |
 
 Signaux globaux (`ui/context.py`) : `dataChanged`, `openGame(gid)`, `openGameAt(gid, ply)`, `trainTheme(theme)`,
 `openLesson(id)`, `navigate(page)`, `solveProblems(ids, titre)`.
@@ -58,16 +60,19 @@ Signaux globaux (`ui/context.py`) : `dataChanged`, `openGame(gid)`, `openGameAt(
     sont signalées « à réanalyser » (bouton dans Analyse et dans Mes parties).
   - Changement du calcul des plans / stats / ouvertures → incrémenter `PLANS_VERSION` (`plans.py`),
     `GSTATS_VERSION` (`stats.py`) ou `OPENINGS_VERSION` (`openings.py`) : les caches sont recalculés tout seuls.
-- Chaque nouvelle fonctionnalité a un test dans `tests/` (voir `tests/test_v2.py`), et la page Qt est ajoutée au
+- Chaque nouvelle fonctionnalité a un test dans `tests/` (voir `tests/test_v2.py`, `tests/test_v21.py`), et la page Qt est ajoutée au
   test de fumée `tests/test_ui.py`.
 - Mettre à jour `CHANGELOG.md` et ce fichier à chaque version.
 
 ## Idées pour la suite (non faites)
 
+- Niveau de difficulté des exercices (facile / moyen / difficile) et filtre correspondant.
+- Banque d'exercices plus grande : la base Lichess des puzzles (CC0) serait idéale mais `database.lichess.org` est bloqué
+  dans l'environnement cloud ; `tools/generate_puzzles.py [stockfish] [minutes]` ajoute des exercices générés par Stockfish.
+
 - Suivi du temps à la pendule (les PGN Chess.com contiennent `[%clk]`) : erreurs en zeitnot, temps moyen par coup.
 - Statistiques des ouvertures de l'adversaire (ce qu'on te joue le plus et comment tu y réponds).
 - Répertoire d'ouvertures personnel : enregistrer « mes coups » et s'entraîner à les rejouer (quiz).
-- Graphique d'évolution de la maîtrise de chaque thème dans le temps.
 - Export PDF du bilan d'une partie / du bilan mensuel.
 - Problèmes « à l'aveugle » / calcul : visualiser 2-3 coups sans bouger les pièces.
 - Mode « partie commentée » : rejouer automatiquement la partie avec la voix du coach (lecture des explications).

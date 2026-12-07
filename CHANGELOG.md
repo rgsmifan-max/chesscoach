@@ -1,5 +1,43 @@
 # Journal des versions — Chess Coach
 
+## 2.1.0 — 07/12/2026
+
+### Évolution de tes notions dans le temps
+- Tableau de bord : à côté de chaque notion (fourchettes, clouages, sécurité du roi...), une petite courbe montre son
+  évolution dans tes parties, avec une flèche ↗ « ça progresse », ↘ « ça recule » ou → « stable ».
+- Le niveau dans le temps ne tombe plus à 0 : passer de 4 à 2 erreurs par partie se voit
+  (100 = aucune erreur, 50 = une par partie, 25 = deux).
+
+### Statistiques simplifiées
+- La page commence par l'essentiel : « Est-ce que je progresse ? » (tes premières parties contre les dernières :
+  précision, gaffes, score, Elo, flèche verte ou rouge), « Mes notions dans le temps » (ça progresse / ça recule /
+  stable, en erreurs par partie, et la courbe de la notion de ton choix), ta précision et 3 phrases à retenir avec des
+  boutons pour t'entraîner tout de suite.
+- Toutes les statistiques détaillées de la v2 restent disponibles derrière le bouton « Voir toutes les statistiques détaillées ».
+
+### Exercices beaucoup plus expliqués
+- Après chaque exercice (réussi ou solution demandée), l'explication détaillée calculée par Stockfish :
+  la solution en mots ; ce que fait le coup ; **pourquoi c'est le meilleur** (comparé aux autres coups, avec tes chances) ;
+  **pourquoi tes essais ne marchaient pas** (la réponse adverse qui les réfute) ; **ce que ton adversaire peut répondre**
+  (ses 3 meilleures défenses) ; **ce que tu joues ensuite** et ce que tu menaces ; la suite expliquée coup par coup.
+
+### Résolution de problèmes guidée
+- Nouvel onglet « 🧭 Méthode guidée » : les 5 questions des joueurs forts, appliquées à la position
+  (que menace l'adversaire ? mes échecs ? mes captures, gagnantes ou perdantes ? mes attaques ? je vérifie), avec flèches.
+
+### Choisir ses thèmes d'exercices
+- Onglet « 🎯 Choisir » : coche un ou plusieurs thèmes (couleur = ton niveau, ⚠ = tes points faibles, nombre
+  d'exercices disponibles), bouton « Mes points faibles », série de 5/10/20, tes parties ou la banque seulement.
+  Une série sur plusieurs thèmes est répartie équitablement. Bouton « Choisir mes thèmes » aussi sur la page Problèmes.
+- Banque d'exercices agrandie (générée et vérifiée par Stockfish), avec un nouveau thème « sécurité du roi »
+  (parer une menace de mat).
+
+### Technique
+- `progress.theme_history`, `progress.before_after`, `training.theme_counts`, `select_exercises(themes=, source=)`,
+  nouveau module `solving.py` (`guided_steps`, `deep_solution`). Aucune migration de base nécessaire.
+- 4 nouveaux tests (`tests/test_v21.py`, 39 au total) et test de fumée de l'interface complété.
+
+
 ## 2.0.0 — 30/11/2026
 
 ### Explications pour débutant

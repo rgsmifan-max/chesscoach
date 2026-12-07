@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QProgressBar, QPushButto
 from ..config import find_stockfish
 from ..lessons import recommended_lessons
 from ..motifs import THEMES
-from ..progress import compute_progress, elo_goal_text, weakest_themes
+from ..progress import compute_progress, elo_goal_text, theme_history, weakest_themes
 from . import theme
 from .widgets import Card, HBarList, LineChart, MasteryRow, StatCard, label
 
@@ -122,6 +122,9 @@ class DashboardPage(QWidget):
         self.lay.addLayout(grid)
 
         c_m = Card("Les notions : ce que je maîtrise, ce que je dois travailler")
+        c_m.lay.addWidget(label("La barre montre ton niveau aujourd'hui. La petite courbe montre comment il a évolué dans "
+                                "tes parties (survole-la pour voir les dates) : ↗ vert = ça progresse, ↘ rouge = ça recule.",
+                                "muted", wrap=True))
         self.mastery_box = QVBoxLayout()
         c_m.lay.addLayout(self.mastery_box)
         self.lay.addWidget(c_m)
@@ -184,12 +187,19 @@ class DashboardPage(QWidget):
         while self.mastery_box.count():
             it = self.mastery_box.takeAt(0)
             if it.widget():
+                it.widget().hide()
                 it.widget().deleteLater()
+        hist = theme_history(self.ctx.db)
         for t in sorted(p.themes, key=lambda t: (t.status == "à découvrir", t.mastery)):
             detail = f"{t.errors_per_game:.2f} erreur(s) pondérée(s) par partie · {t.attempts} exercices"
             if t.success_rate is not None:
                 detail += f" · {t.success_rate * 100:.0f}% réussis"
-            self.mastery_box.addWidget(MasteryRow(t.label, t.mastery, t.status, detail))
+            h = hist["themes"].get(t.theme, {})
+            if h.get("epg_before") is not None:
+                detail += (f"\nDans tes parties : {h['epg_before']:.1f} erreur(s) par partie au début → "
+                           f"{h['epg_now']:.1f} maintenant")
+            self.mastery_box.addWidget(MasteryRow(t.label, t.mastery, t.status, detail, history=h.get("points", []),
+                                                  trend=h.get("trend"), labels=hist["labels"]))
 
         weak = weakest_themes(self.ctx.db, 3)
         lessons = recommended_lessons(weak, self.ctx.db.lessons_done())

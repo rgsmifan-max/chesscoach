@@ -29,7 +29,7 @@ puis `python main.py`). Stockfish peut ensuite être téléchargé depuis *Param
    « Télécharger Stockfish ». Tu peux aussi ajouter une clé API Anthropic (optionnel, voir plus bas).
 2. **Mes parties** → « Récupérer mes dernières parties » → « Analyser les 5 dernières ».
 3. L'analyse s'ouvre automatiquement sur ta première erreur.
-4. **Entraînement** → série de 10 exercices ciblés sur tes points faibles.
+4. **Entraînement** → coche les thèmes où tu as du mal (ou « Mes points faibles ») et lance une série ; l'onglet « Méthode guidée » t'aide à chercher.
 5. **Tableau de bord** : ta progression, tes erreurs fréquentes, les notions maîtrisées.
 
 La boucle conseillée : *jouer (10-15 min) → analyser → comprendre → s'entraîner*.
@@ -46,12 +46,12 @@ La boucle conseillée : *jouer (10-15 min) → analyser → comprendre → s'ent
 | **Revue interactive** | Échiquier avec flèches (rouge : ton coup, vert : le meilleur, bleu : la réponse adverse), barre et graphique d'évaluation, liste des coups annotés, bouton « Erreur suivante », lecture de la meilleure suite ou de la punition adverse, exploration libre (tu joues des coups et le moteur répond). |
 | **Coach** | Pour chaque erreur : ce qui s'est passé, pourquoi c'est une erreur, ce que l'adversaire pouvait faire, le meilleur coup et son idée, ce qu'il fallait chercher, et le réflexe à retenir. |
 | **Coach IA (optionnel)** | Avec une clé API Anthropic, Claude reformule ces explications dans un style plus naturel, rédige un bilan de partie et répond à tes questions sur la position. Il ne reçoit que des faits vérifiés par Stockfish et n'a pas le droit d'inventer des variantes. |
-| **Entraînement** | Exercices « trouve mieux » tirés de tes erreurs, plus une banque thématique générée et vérifiée par Stockfish (mats, fourchettes, clouages, enfilades, captures, menaces, finales) et des quiz d'ouverture. Trois niveaux d'indice et une répétition espacée : un exercice raté revient vite. |
+| **Entraînement** | Choix des thèmes (un ou plusieurs, 5/10/20 exercices, tes parties ou la banque), méthode de résolution guidée en 5 étapes (menaces, échecs, captures, attaques, vérification) et explication détaillée de chaque solution : pourquoi c'est le meilleur coup, pourquoi ton essai ne marchait pas, ce que l'adversaire peut répondre, ce que tu joues ensuite. Exercices « trouve mieux » tirés de tes erreurs, plus une banque thématique générée et vérifiée par Stockfish (mats, fourchettes, clouages, enfilades, captures, menaces, finales) et des quiz d'ouverture. Trois niveaux d'indice et une répétition espacée : un exercice raté revient vite. |
 | **Leçons** | 14 leçons, de 400 à 1000 Elo : méthode Échecs-Captures-Menaces, valeur des pièces, ouverture, répertoire simple, centre, fourchette, clouage, enfilade, mats de base, mat avec dame/tour, sécurité du roi, finales de pions, plan, routine de partie. |
 | **Tableau de bord** | Parties analysées, précision, gaffes par partie, Elo Chess.com, niveau de jeu estimé, courbes de progression, erreurs fréquentes, maîtrise de chaque notion, séance du jour, problème du jour. |
 | **Coups en mots** (v2) | Chaque coup est écrit aussi en français courant : « Dxd3 (la dame prend le fou en d3) », « petit roque », « le pion se transforme en dame »… Réglable : lettres, mots ou les deux. |
 | **Plans de jeu** (v2) | Onglet *Plans* de l'analyse : frise du plan de chaque camp par tranche de 5 coups, courbes d'évolution (chances, matériel, développement, centre, sécurité du roi, mobilité, espace) et verdict de chaque tranche. |
-| **Statistiques** (v2) | Précision par phase et son évolution, perte moyenne, erreurs par moment et par pièce, résultats par couleur / cadence / adversaire / heure / longueur, conversion, mois par mois, plans de jeu, erreurs les plus coûteuses. |
+| **Statistiques** (v2.1) | Vue simple d'abord : « est-ce que je progresse ? » (début contre maintenant), l'évolution de chaque notion dans le temps, ta précision et 3 conseils. Le détail complet reste à un clic : précision par phase et son évolution, perte moyenne, erreurs par moment et par pièce, résultats par couleur / cadence / adversaire / heure / longueur, conversion, mois par mois, plans de jeu, erreurs les plus coûteuses. |
 | **Ouvertures** (v2) | Registre de tes ouvertures (base Lichess CC0) : score, précision, coups de théorie, 1re erreur, idées de l'ouverture, ligne théorique à rejouer, répertoire conseillé. |
 | **Leçons sur tes erreurs** (v2) | Une leçon par thème faible, construite avec tes propres positions (question puis réponse expliquée). |
 | **Problèmes** (v2) | Tous les problèmes filtrables par thème / source / statut, problèmes « punis-le ! » tirés des erreurs adverses, problème du jour. |

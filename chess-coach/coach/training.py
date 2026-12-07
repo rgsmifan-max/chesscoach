@@ -275,19 +275,46 @@ def daily_problem(db: Database) -> Exercise | None:
     return _row_to_ex(rows[day % len(rows)])
 
 
-def select_exercises(db: Database, count: int = 10, theme: str | None = None, seed: int | None = None) -> list[Exercise]:
-    """Choisit une série d'exercices adaptée : thèmes faibles + révisions dues + exercices perso."""
+def _pool(theme: str) -> set[str]:
+    return set(THEME_POOLS.get(theme, [theme])) | {theme}
+
+
+def theme_counts(db: Database, source: str | None = None) -> dict[str, dict]:
+    """Pour chaque thème : nombre d'exercices disponibles (thèmes voisins compris), nouveaux et ratés."""
+    rows = db.query("SELECT theme, source, attempts, streak FROM exercises")
+    out = {}
+    for t in THEMES:
+        pool = _pool(t)
+        sel = [r for r in rows if r["theme"] in pool and (source is None or r["source"] == source)]
+        out[t] = {"total": len(sel), "new": sum(1 for r in sel if not r["attempts"]),
+                  "failed": sum(1 for r in sel if r["attempts"] and r["streak"] == 0)}
+    return out
+
+
+def select_exercises(db: Database, count: int = 10, theme: str | None = None, seed: int | None = None,
+                     themes: list[str] | None = None, source: str | None = None) -> list[Exercise]:
+    """Choisit une série d'exercices adaptée : thèmes faibles + révisions dues + exercices perso.
+
+    `theme` (un seul) ou `themes` (plusieurs) limitent la série aux thèmes choisis ; `source` à « partie » ou « banque ».
+    """
     rng = random.Random(seed)
     now = int(time.time())
     rows = db.query("SELECT * FROM exercises")
-    if theme:
-        pool_themes = set(THEME_POOLS.get(theme, [theme])) | {theme}
+    if source:
+        rows = [r for r in rows if r["source"] == source]
+    chosen = list(themes or []) + ([theme] if theme else [])
+    if chosen:
+        pool_themes: set[str] = set()
+        for t in chosen:
+            pool_themes |= _pool(t)
+        exact = set(chosen)
         rows = [r for r in rows if r["theme"] in pool_themes]
     else:
+        exact = set()
         weak = weakest_themes(db, 3)
         focus = set()
         for t in weak:
-            focus |= set(THEME_POOLS.get(t, [t])) | {t}
+            focus |= _pool(t)
 
     def score(r) -> float:
         s = rng.random()
@@ -299,11 +326,31 @@ def select_exercises(db: Database, count: int = 10, theme: str | None = None, se
             s += 0.8
         elif r["successes"] < r["attempts"]:
             s += 1.2  # déjà raté : à retravailler
-        if not theme and r["theme"] in focus:
+        if chosen and r["theme"] in exact:
+            s += 1.0  # le thème exact avant les thèmes voisins
+        if not chosen and r["theme"] in focus:
             s += 1.5
         return s
 
     rows = sorted(rows, key=score, reverse=True)
+    if chosen and len(chosen) > 1:
+        # répartir équitablement entre les thèmes choisis
+        buckets: dict[str, list] = {t: [] for t in chosen}
+        for r in rows:
+            for t in chosen:
+                if r["theme"] in _pool(t):
+                    buckets[t].append(r)
+                    break
+        picked, seen = [], set()
+        while len(picked) < count and any(buckets.values()):
+            for t in chosen:
+                while buckets[t] and buckets[t][0]["id"] in seen:
+                    buckets[t].pop(0)
+                if buckets[t] and len(picked) < count:
+                    r = buckets[t].pop(0)
+                    seen.add(r["id"])
+                    picked.append(r)
+        rows = picked
     out = [_row_to_ex(r) for r in rows[:count]]
     rng.shuffle(out)
     return out

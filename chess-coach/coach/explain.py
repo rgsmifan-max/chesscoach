@@ -146,7 +146,6 @@ def describe_move_idea(board: chess.Board, move: chess.Move, you: bool = True) -
     if move not in board.legal_moves:
         return []
     own = "ton" if you else "son"
-    other = "ton adversaire" if you else "toi"
     win_verb = "tu gagnes" if you else "il gagne"
     me = board.turn
     piece = board.piece_at(move.from_square)
@@ -172,7 +171,8 @@ def describe_move_idea(board: chess.Board, move: chess.Move, you: bool = True) -
     if board.is_check():
         ideas.append("il pare l'échec")
     if after.is_check():
-        ideas.append(f"il donne échec : {other} est obligé de répondre à l'échec, ce qui donne l'initiative")
+        ideas.append("il donne échec : ton adversaire est obligé de répondre à l'échec, ce qui te donne l'initiative" if you
+                     else "il donne échec : tu es obligé de répondre à l'échec, ce qui lui donne l'initiative")
     # Pièces menacées avant, sauvées après
     hang_before = {sq for sq, _, _ in hanging_pieces(board, me, 2)}
     if hang_before and not after.is_check():

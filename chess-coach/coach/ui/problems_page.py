@@ -44,6 +44,10 @@ class ProblemsPage(QWidget):
         b = QPushButton("🔁 Revoir mes ratés")
         b.clicked.connect(lambda: self._series(status="review", title="Tes problèmes ratés"))
         act.addWidget(b)
+        b = QPushButton("🎯 Choisir mes thèmes")
+        b.setToolTip("Ouvre l'entraînement : coche les thèmes où tu as du mal, avec la méthode de résolution guidée")
+        b.clicked.connect(lambda: self.ctx.navigate.emit("training"))
+        act.addWidget(b)
         b = QPushButton("▶ Résoudre la liste filtrée")
         b.clicked.connect(lambda: self._series(filtered=True, title="Ta sélection de problèmes"))
         act.addWidget(b)
@@ -112,6 +116,7 @@ class ProblemsPage(QWidget):
         while self.theme_box.count():
             it = self.theme_box.takeAt(0)
             if it.widget():
+                it.widget().hide()
                 it.widget().deleteLater()
         for row, (k, t) in enumerate(sorted(st["by_theme"].items(), key=lambda kv: -kv[1]["total"])):
             pct = int(t["solved"] / t["total"] * 100) if t["total"] else 0

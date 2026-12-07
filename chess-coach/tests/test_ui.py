@@ -64,6 +64,20 @@ def test_main_window(engine, tmp_path, monkeypatch):
     tr.hint()
     tr.show_solution()
     tr.next_exercise()
+    # v2.1 : choix des thèmes, méthode guidée, explication détaillée
+    tr.select_weak()
+    tr._set_checked(["fourchette", "mat"])
+    tr.start_session()
+    assert tr.exercises and {e.theme for e in tr.exercises} <= {"fourchette", "mat", "clouage", "enfilade", "capture_manquee"}
+    assert len(tr.guide) == 5
+    tr._show_step(1)
+    assert "échec" in tr.guide_answer.toHtml()
+    tr.show_solution()
+    QThreadPool.globalInstance().waitForDone(20000)
+    _pump(app, 5)
+    assert "Ce que ton adversaire peut répondre" in tr.explain.toHtml() or "La solution" in tr.explain.toHtml()
+    win._train("mat")
+    assert tr._chosen() == ["mat"]
     # v2 : plans de jeu, statistiques, ouvertures, problèmes
     win._open_game(gid)
     assert rv.plans and rv.plans["segments"]
@@ -78,6 +92,9 @@ def test_main_window(engine, tmp_path, monkeypatch):
     win.go("stats")
     win.stats.refresh()
     _pump(app, 3)
+    assert not win.stats._show_adv
+    win.stats.adv_btn.setChecked(True)
+    assert win.stats._show_adv
     win.go("openings")
     assert win.openings.table.rowCount() >= 1 and win.openings.cur is not None
     win.openings._step(-999)

@@ -4,14 +4,15 @@ from __future__ import annotations
 import datetime as dt
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QAbstractItemView, QGridLayout, QHBoxLayout, QHeaderView, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QGridLayout, QHBoxLayout, QHeaderView, QListWidget, QListWidgetItem,
                                QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..chessutil import san_fr
 from ..plans import PLANS, plan_history
+from ..progress import before_after, compute_progress, theme_history
 from ..stats import compute_stats
 from . import theme
-from .widgets import BarChart, Card, MultiLineChart, StatCard, label
+from .widgets import TREND_STYLE, BarChart, Card, CompareCard, MultiLineChart, StatCard, label
 
 RESULT_FR = {"win": "victoire", "loss": "défaite", "draw": "nulle", "": "?"}
 
@@ -48,6 +49,18 @@ def _rolling(vals: list, k: int = 5) -> list:
     return out
 
 
+def _epg(x) -> str:
+    """Nombre d'erreurs par partie, en mots simples."""
+    if not x:
+        return "0 erreur"
+    v = _num(x)
+    return f"{v} erreur{'s' if x >= 2 else ''}"
+
+
+def _num(x) -> str:
+    return f"{x or 0:.1f}".replace(".", ",").replace(",0", "")
+
+
 def _score_row(name: str, sc: dict) -> list:
     if not sc["games"]:
         return [name, 0, "—", "—", "—"]
@@ -65,6 +78,8 @@ class StatsPage(QWidget):
         self.scroll.setWidgetResizable(True)
         outer.addWidget(self.scroll)
         self._dirty = True
+        self._show_adv = False
+        self._notion = None
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -84,7 +99,7 @@ class StatsPage(QWidget):
         lay.setContentsMargins(24, 20, 24, 24)
         lay.setSpacing(16)
         head = QHBoxLayout()
-        head.addWidget(label("Statistiques détaillées", "h1"), 1)
+        head.addWidget(label("📊 Mes statistiques", "h1"), 1)
         b = QPushButton("↻ Actualiser")
         b.clicked.connect(self.refresh)
         head.addWidget(b)
@@ -96,11 +111,32 @@ class StatsPage(QWidget):
             self.scroll.setWidget(body)
             return
 
+        self._simple(lay, s)
+        self.adv_btn = QPushButton("📊 Voir toutes les statistiques détaillées  ▼")
+        self.adv_btn.setCheckable(True)
+        lay.addWidget(self.adv_btn)
+        adv = QWidget()
+        adv.setObjectName("page")
+        alay = QVBoxLayout(adv)
+        alay.setContentsMargins(0, 0, 0, 0)
+        alay.setSpacing(16)
+        adv.setVisible(self._show_adv)
+        self.adv_btn.setChecked(self._show_adv)
+
+        def toggle(on):
+            self._show_adv = on
+            adv.setVisible(on)
+            self.adv_btn.setText("📊 Masquer les statistiques détaillées  ▲" if on else
+                                 "📊 Voir toutes les statistiques détaillées  ▼")
+        self.adv_btn.toggled.connect(toggle)
+        toggle(self._show_adv)
+        lay.addWidget(adv)
+
         # ----- ce qu'il faut retenir
         c = Card("🧠 Ce que disent tes statistiques")
         for t in s["insights"]:
             c.lay.addWidget(label("• " + t, wrap=True))
-        lay.addWidget(c)
+        alay.addWidget(c)
 
         # ----- chiffres clés
         o = s["overall"]
@@ -116,7 +152,7 @@ class StatsPage(QWidget):
             ("Série en cours", f"{st['current']} {streak_txt}", f"meilleure série de victoires : {st['best_win']}"),
         ):
             row.addWidget(StatCard(cap, val, sub))
-        lay.addLayout(row)
+        alay.addLayout(row)
 
         # ----- précision par phase et évolution
         grid = QGridLayout()
@@ -159,7 +195,7 @@ class StatsPage(QWidget):
         grid.addWidget(c4, 1, 1)
         for c in (c1, c2, c3, c4):
             c.lay.addStretch()
-        lay.addLayout(grid)
+        alay.addLayout(grid)
 
         # ----- quand et avec quoi tu te trompes
         grid2 = QGridLayout()
@@ -179,13 +215,13 @@ class StatsPage(QWidget):
         grid2.addWidget(c6, 0, 1)
         for c in (c5, c6):
             c.lay.addStretch()
-        lay.addLayout(grid2)
+        alay.addLayout(grid2)
 
         # ----- types de coups
         c7 = Card("Tes coups, classés")
         c7.lay.addWidget(make_table(["Type de coup", "Total", "Par partie", "% de tes coups"],
                                     [[n, v, f"{pg:.1f}", f"{pc:.1f}%"] for n, v, pg, pc in s["classes"]]))
-        lay.addWidget(c7)
+        alay.addWidget(c7)
 
         # ----- résultats détaillés
         grid3 = QGridLayout()
@@ -207,7 +243,7 @@ class StatsPage(QWidget):
         grid3.addWidget(c11, 1, 1)
         for c in (c8, c9, c10, c11):
             c.lay.addStretch()
-        lay.addLayout(grid3)
+        alay.addLayout(grid3)
 
         # ----- conversion
         cv, cb = s["conversion"], s["comebacks"]
@@ -218,7 +254,7 @@ class StatsPage(QWidget):
             f"<span style='color:{theme.BAD}'>{cv['thrown']} perdues</span>.<br>"
             f"<b>Positions perdantes</b> (20 % de chances ou moins à un moment) : {cb['losing_games']} parties → "
             f"{cb['saved']} sauvées dont <span style='color:{theme.GOOD}'>{cb['won']} gagnées</span>.", wrap=True))
-        lay.addWidget(c12)
+        alay.addWidget(c12)
 
         # ----- mois par mois
         c13 = Card("Mois par mois")
@@ -227,7 +263,7 @@ class StatsPage(QWidget):
             [[m["month"], m["games"], f"{m['score']:.0f}%", f"{m['accuracy']:.0f}%",
               *(f"{m['phase_acc'][p]:.0f}%" if p in m["phase_acc"] else "—" for p in ("ouverture", "milieu", "finale")),
               f"{m['blunders']:.1f}", f"{m['acpl']:.0f}"] for m in s["months"]]))
-        lay.addWidget(c13)
+        alay.addWidget(c13)
 
         # ----- plans de jeu
         ph = plan_history(self.ctx.db)
@@ -265,7 +301,7 @@ class StatsPage(QWidget):
             ch = MultiLineChart("Évolution de tes plans au fil des parties (% de tes coups, moyenne sur 5 parties)", "%")
             ch.set_data(series, [dt.datetime.fromtimestamp(g["date"]).strftime("%d/%m") if g["date"] else "?" for g in tl])
             c14.lay.addWidget(ch)
-        lay.addWidget(c14)
+        alay.addWidget(c14)
 
         # ----- erreurs les plus coûteuses
         c15 = Card("💸 Tes erreurs les plus coûteuses (double-clic pour revoir)")
@@ -280,6 +316,123 @@ class StatsPage(QWidget):
         lst.setMinimumHeight(min(320, 40 * max(1, len(s["costly"]))))
         lst.itemDoubleClicked.connect(lambda it: self.ctx.openGameAt.emit(*it.data(Qt.UserRole)))
         c15.lay.addWidget(lst)
-        lay.addWidget(c15)
+        alay.addWidget(c15)
         lay.addStretch()
         self.scroll.setWidget(body)
+
+    # ------------------------------------------------------------------ vue simple
+    def _simple(self, lay, s):
+        lay.addWidget(label("En un coup d'œil : est-ce que tu progresses ? Vert = mieux qu'avant, rouge = moins bien.",
+                            "muted", wrap=True))
+        ba = before_after(self.ctx.db)
+        c = Card("📈 Est-ce que je progresse ?")
+        if ba:
+            c.lay.addWidget(label(f"Tes {ba['k']} premières parties comparées à tes {ba['k']} dernières.", "muted", wrap=True))
+            row = QHBoxLayout()
+            shown = [it for it in ba["items"] if it["key"] != "errors"][:4]
+            for it in shown:
+                dec = 1 if it["key"] == "blunders" else 0
+                row.addWidget(CompareCard(it["name"], it["before"], it["now"], it["suffix"], it["trend"], dec))
+            c.lay.addLayout(row)
+            ups = [it["name"].lower() for it in shown if it["trend"] == "up"]
+            downs = [it["name"].lower() for it in shown if it["trend"] == "down"]
+            if ups and not downs:
+                verdict = "👏 Tout va dans le bon sens : continue comme ça !"
+            elif ups:
+                verdict = f"👍 En progrès : {', '.join(ups)}. ⚠ À surveiller : {', '.join(downs)}."
+            elif downs:
+                verdict = f"⚠ Moins bien qu'au début : {', '.join(downs)}. Reprends les exercices sur tes points faibles."
+            else:
+                verdict = "➡ Pour l'instant, c'est stable. Les progrès se voient souvent après 15-20 parties analysées."
+            c.lay.addWidget(label(f"<b>{verdict}</b>", wrap=True))
+        else:
+            c.lay.addWidget(label("Analyse au moins 4 parties pour comparer ton début et aujourd'hui.", "muted", wrap=True))
+        lay.addWidget(c)
+
+        # ----- les notions dans le temps
+        hist = theme_history(self.ctx.db)
+        prog = compute_progress(self.ctx.db)
+        c2 = Card("🧩 Mes notions dans le temps")
+        if hist["games"] < 6:
+            c2.lay.addWidget(label("Il faut au moins 6 parties analysées pour voir l'évolution de tes notions.", "muted", wrap=True))
+        else:
+            ths = hist["themes"]
+            cols = QHBoxLayout()
+            for trend, title in (("up", "Ça progresse"), ("down", "Ça recule"), ("flat", "Stable")):
+                arrow, col, _ = TREND_STYLE[trend]
+                items = sorted((t for t in ths.values() if t["trend"] == trend), key=lambda t: -abs(t["delta"]))
+                box = Card()
+                box.lay.addWidget(label(f"<span style='color:{col}'>{arrow}</span> <b>{title}</b>", wrap=True))
+                if items:
+                    for t in items:
+                        if trend != "flat":
+                            d = f" ({_num(t['epg_before'])} → {_epg(t['epg_now'])} par partie)"
+                        else:
+                            d = f" ({_epg(t['epg_now'])} par partie)"
+                        box.lay.addWidget(label(f"• {t['label']}<span style='color:{theme.MUTED}'>{d}</span>", wrap=True))
+                else:
+                    box.lay.addWidget(label("—", "muted"))
+                box.lay.addStretch()
+                cols.addWidget(box)
+            c2.lay.addLayout(cols)
+            pick = QHBoxLayout()
+            pick.addWidget(label("Voir la courbe de :"))
+            combo = QComboBox()
+            combo.addItem("Mes 3 notions les plus faibles", "__weak__")
+            for k, v in ths.items():
+                combo.addItem(v["label"], k)
+            if self._notion:
+                i = combo.findData(self._notion)
+                if i >= 0:
+                    combo.setCurrentIndex(i)
+            pick.addWidget(combo)
+            pick.addStretch()
+            c2.lay.addLayout(pick)
+            chart = MultiLineChart("", "")
+            chart.setMinimumHeight(240)
+            palette = ["#e0533d", "#f0c15c", "#5aa9ff"]
+
+            def show(*_):
+                key = combo.currentData()
+                self._notion = key
+                if key == "__weak__":
+                    keys = [t.theme for t in sorted(prog.themes, key=lambda t: t.mastery)
+                            if t.status != "à découvrir"][:3]
+                else:
+                    keys = [key]
+                series = [(ths[k]["label"], ths[k]["points"], palette[i % 3]) for i, k in enumerate(keys) if k in ths]
+                chart.set_data(series, hist["labels"], y_range=(0, 100), ref=50, ref_label="1 erreur par partie")
+            combo.currentIndexChanged.connect(show)
+            show()
+            c2.lay.addWidget(chart)
+            c2.lay.addWidget(label("Chaque point = ton niveau sur tes 10 parties précédentes : 100 = aucune erreur de ce "
+                                   "type, 50 = une erreur par partie, 25 = deux erreurs par partie. Plus la courbe monte, "
+                                   "mieux c'est.", "muted", wrap=True))
+        lay.addWidget(c2)
+
+        # ----- précision dans le temps
+        ser = s["series"]
+        c3 = Card("🎯 Ma précision au fil des parties")
+        labels = [dt.datetime.fromtimestamp(x["date"]).strftime("%d/%m") if x["date"] else "?" for x in ser]
+        ch = MultiLineChart("", "%")
+        ch.set_data([("Précision (moyenne sur 5 parties)", _rolling([x["accuracy"] for x in ser]), theme.ACCENT2)],
+                    labels, y_range=(0, 100), ref=70, ref_label="niveau ~1000 Elo")
+        ch.setMinimumHeight(220)
+        c3.lay.addWidget(ch)
+        lay.addWidget(c3)
+
+        # ----- à retenir (3 phrases max)
+        c4 = Card("🧠 À retenir")
+        for t in s["insights"][:3]:
+            c4.lay.addWidget(label("• " + t, wrap=True))
+        weak = [t for t in sorted(prog.themes, key=lambda t: t.mastery) if t.status == "à travailler"][:3]
+        if weak:
+            row = QHBoxLayout()
+            row.addWidget(label("S'entraîner maintenant :"))
+            for t in weak:
+                b = QPushButton(f"🎯 {t.label}")
+                b.clicked.connect(lambda _=False, k=t.theme: self.ctx.trainTheme.emit(k))
+                row.addWidget(b)
+            row.addStretch()
+            c4.lay.addLayout(row)
+        lay.addWidget(c4)
