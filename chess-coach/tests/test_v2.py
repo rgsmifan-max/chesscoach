@@ -98,7 +98,9 @@ def test_migration_from_v1(tmp_path):
     con.commit()
     con.close()
     db = Database(path)
-    assert db.schema_version() == 2
+    from coach.db import SCHEMA_VERSION
+    assert db.schema_version() == SCHEMA_VERSION
+    assert db.query("SELECT COUNT(*) AS n FROM bot_games")[0]["n"] == 0
     cols = {r["name"] for r in db.query("PRAGMA table_info(games)")}
     assert {"eco", "opening", "opening_family", "book_plies", "engine_version"} <= cols
     m = db.load_moves(1)[0]

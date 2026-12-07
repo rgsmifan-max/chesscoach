@@ -105,6 +105,31 @@ def test_main_window(engine, tmp_path, monkeypatch):
     assert win.stack.currentWidget() is win.training and win.training.ex is not None
     ctx.openGameAt.emit(gid, 2)
     assert win.stack.currentWidget() is win.review and rv.ply == 3
+    # v2.2 : partie contre le bot
+    pl = win.play
+    win.go("play")
+    pl.elo_spin.setValue(400)
+    pl.color_box.setCurrentIndex(0)
+    pl.clock_box.setCurrentIndex(1)
+    pl.new_game()
+    assert pl.active and pl.user_color == chess.WHITE and pl.boardw.interactive
+    pl.on_user_move(chess.Move.from_uci("e2e4"))
+    t0 = time.time()
+    while pl.board.turn != chess.WHITE and time.time() - t0 < 20:
+        _pump(app, 5)
+    assert len(pl.board.move_stack) == 2 and pl.moves.count() == 2
+    pl.takeback()
+    assert len(pl.board.move_stack) == 0 and pl.board.turn == chess.WHITE
+    pl.hint()
+    QThreadPool.globalInstance().waitForDone(10000)
+    _pump(app, 5)
+    assert pl.boardw.arrows
+    pl.finish("loss", "abandon")
+    assert not pl.active and db.bot_games()[0]["result"] == "loss"
+    rv.go_to(4)
+    rv.btn_play_here.click()
+    assert win.stack.currentWidget() is pl and pl.active and pl.start_fen == rv.board.board.fen()
+    pl.finish("draw", "test")
     # Leçons (dont leçons personnalisées en tête de liste)
     win.go("lessons")
     assert win.lessons.ordered[0].id.startswith("perso_")

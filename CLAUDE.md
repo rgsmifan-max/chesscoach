@@ -10,7 +10,7 @@ Tout le code est dans `chess-coach/`. L'interface et tous les textes sont **en f
 ```bash
 cd chess-coach
 pip install -r requirements-dev.txt
-QT_QPA_PLATFORM=offscreen python -m pytest -q tests     # 39 tests, ~45 s, Stockfish requis
+QT_QPA_PLATFORM=offscreen python -m pytest -q tests     # 44 tests, ~70 s, Stockfish requis
 python main.py                                           # lancer l'application
 ```
 
@@ -39,15 +39,16 @@ Le workflow `.github/workflows/chess-coach-windows.yml` lance les tests sur Wind
 | `personal_lessons.py` | Leçons construites à partir des erreurs du joueur (théorie détaillée par thème + ses positions en question/réponse) |
 | `lessons.py` | Programme de leçons fixes (14 leçons) |
 | `training.py` | Exercices (« trouve mieux », « punis-le », banque), répétition espacée, problème du jour, liste/filtre des problèmes, `select_exercises(themes=, source=)`, `theme_counts` |
+| `bot.py` | Bot à niveau Elo : `BotPlayer` (≥ 1320 : UCI_LimitStrength ; dessous : multipv + température + gaffes de débutant + théorie d'ouverture + préférences « humaines »), `game_outcome`, `make_pgn`, `check_user_move` (gaffe ?), `suggest_level` |
 | `solving.py` | Résolution de problèmes : `guided_steps` (méthode en 5 questions appliquée à la position) et `deep_solution` (explication complète d'une solution via Stockfish : pourquoi c'est le meilleur, essais réfutés, réponses adverses, coup suivant, suite commentée) |
 | `progress.py` | Maîtrise des notions, Elo estimé, `theme_history` (niveau de chaque notion dans le temps, non saturé : 100·e^(−0,7·erreurs/partie)), `before_after` (début vs maintenant) |
 | `db.py` | SQLite (`%APPDATA%\ChessCoach\coach.db`), **migrations versionnées**, cache |
 | `service.py` | `analyse_and_store`, `reanalyse` |
 | `llm.py` | Coach IA optionnel (Claude) : ne reformule que des faits vérifiés par Stockfish |
-| `ui/` | Pages Qt : `review` (onglets Coach / Coups / Bilan / Plans), `stats_page` (vue simple + détails repliés), `training_page` (onglets Choisir / Méthode guidée / Explication), `openings_page`, `problems_page`, `training_page`, `lessons_page`, `dashboard`, `games`, `screen_page`, `settings_page`, `widgets` (graphiques : `LineChart`, `MultiLineChart`, `BarChart`, `PlanTimeline`, `HBarList`, `Sparkline`, `CompareCard`, `MasteryRow` avec tendance) |
+| `ui/` | Pages Qt : `review` (onglets Coach / Coups / Bilan / Plans), `stats_page` (vue simple + détails repliés), `training_page` (onglets Choisir / Méthode guidée / Explication), `play_page` (partie contre le bot, moteur dédié fermé dans un fil), `openings_page`, `problems_page`, `training_page`, `lessons_page`, `dashboard`, `games`, `screen_page`, `settings_page`, `widgets` (graphiques : `LineChart`, `MultiLineChart`, `BarChart`, `PlanTimeline`, `HBarList`, `Sparkline`, `CompareCard`, `MasteryRow` avec tendance) |
 
 Signaux globaux (`ui/context.py`) : `dataChanged`, `openGame(gid)`, `openGameAt(gid, ply)`, `trainTheme(theme)`,
-`openLesson(id)`, `navigate(page)`, `solveProblems(ids, titre)`.
+`openLesson(id)`, `navigate(page)`, `solveProblems(ids, titre)`, `playFrom(fen)`.
 
 ## Règles du projet (à respecter)
 
@@ -60,11 +61,14 @@ Signaux globaux (`ui/context.py`) : `dataChanged`, `openGame(gid)`, `openGameAt(
     sont signalées « à réanalyser » (bouton dans Analyse et dans Mes parties).
   - Changement du calcul des plans / stats / ouvertures → incrémenter `PLANS_VERSION` (`plans.py`),
     `GSTATS_VERSION` (`stats.py`) ou `OPENINGS_VERSION` (`openings.py`) : les caches sont recalculés tout seuls.
-- Chaque nouvelle fonctionnalité a un test dans `tests/` (voir `tests/test_v2.py`, `tests/test_v21.py`), et la page Qt est ajoutée au
+- Chaque nouvelle fonctionnalité a un test dans `tests/` (voir `tests/test_v2.py`, `tests/test_v21.py`, `tests/test_v22.py`), et la page Qt est ajoutée au
   test de fumée `tests/test_ui.py`.
 - Mettre à jour `CHANGELOG.md` et ce fichier à chaque version.
 
 ## Idées pour la suite (non faites)
+
+- Bot : calibrer les niveaux bas avec de vraies parties (taux de gaffes mesuré), choix d'une ouverture imposée,
+  mode « partie à thème » (finale à gagner contre le bot, position d'un exercice).
 
 - Niveau de difficulté des exercices (facile / moyen / difficile) et filtre correspondant.
 - Banque d'exercices plus grande : la base Lichess des puzzles (CC0) serait idéale mais `database.lichess.org` est bloqué

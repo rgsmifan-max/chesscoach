@@ -19,6 +19,7 @@ class AppContext(QObject):
     navigate = Signal(str)
     openGameAt = Signal(int, int)        # partie, demi-coup (ply) à afficher
     solveProblems = Signal(list, str)    # identifiants d'exercices, titre de la série
+    playFrom = Signal(str)               # FEN : continuer cette position contre le bot
 
     def __init__(self, db: Database | None = None, settings: Settings | None = None):
         super().__init__()

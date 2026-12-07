@@ -35,6 +35,13 @@ class Settings:
     notation: str = "both"      # "both" (Dxd3 + mots), "words" (mots seulement), "letters" (Dxd3)
     current_elo: int = 430
     target_elo: int = 1000
+    # Partie contre le bot (v2.2)
+    bot_elo: int = 400
+    bot_color: str = "white"    # "white", "black", "random"
+    bot_clock: str = "none"     # "none", "10+0", "15+10", "5+3"
+    bot_warn: bool = True       # le coach prévient avant une gaffe
+    bot_show_eval: bool = False
+    bot_show_threats: bool = True
     extra: dict = field(default_factory=dict)
 
     @classmethod

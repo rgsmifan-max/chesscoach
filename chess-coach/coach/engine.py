@@ -63,6 +63,31 @@ class Engine:
             lines.append(EngineLine(score.score(mate_score=MATE_CP), score.mate(), list(info.get("pv", []))))
         return lines
 
+    def configure(self, options: dict) -> bool:
+        """Change des options UCI (ex. UCI_LimitStrength / UCI_Elo). Retourne False si le moteur les refuse."""
+        try:
+            with self._lock:
+                self._engine.configure(options)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def supports(self, option: str) -> bool:
+        return option in self._engine.options
+
+    def option_range(self, option: str) -> tuple[int, int] | None:
+        opt = self._engine.options.get(option)
+        if opt is None or opt.min is None:
+            return None
+        return int(opt.min), int(opt.max)
+
+    def play(self, board: chess.Board, time: float = 0.3, depth: int | None = None) -> chess.Move | None:
+        """Coup joué par le moteur avec ses réglages actuels (force limitée comprise)."""
+        limit = chess.engine.Limit(time=time, depth=depth)
+        with self._lock:
+            res = self._engine.play(board, limit)
+        return res.move
+
     def best_move(self, board: chess.Board, depth: int = 14, time: float = 0.5) -> chess.Move | None:
         lines = self.analyse(board, depth, time)
         return lines[0].best if lines else None

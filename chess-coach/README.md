@@ -56,6 +56,12 @@ La boucle conseillée : *jouer (10-15 min) → analyser → comprendre → s'ent
 | **Leçons sur tes erreurs** (v2) | Une leçon par thème faible, construite avec tes propres positions (question puis réponse expliquée). |
 | **Problèmes** (v2) | Tous les problèmes filtrables par thème / source / statut, problèmes « punis-le ! » tirés des erreurs adverses, problème du jour. |
 
+## Jouer contre le bot (v2.2)
+
+Page **♞ Jouer contre le bot** : choisis le niveau (250 à 2400 Elo), ta couleur et la pendule. Le coach peut te prévenir
+avant une gaffe (tu reprends ton coup), te donner un indice et te montrer les menaces du bot. À la fin, « Analyser cette
+partie » l'envoie dans l'analyse habituelle. Depuis l'analyse, « Continuer contre le bot » rejoue n'importe quelle position.
+
 ## Architecture
 
 ```

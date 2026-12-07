@@ -11,6 +11,7 @@ from .dashboard import DashboardPage
 from .games import GamesPage
 from .lessons_page import LessonsPage
 from .openings_page import OpeningsPage
+from .play_page import PlayPage
 from .problems_page import ProblemsPage
 from .review import ReviewPage
 from .screen_page import ScreenPage
@@ -52,8 +53,10 @@ class MainWindow(QMainWindow):
         self.stats = StatsPage(ctx)
         self.openings = OpeningsPage(ctx)
         self.problems = ProblemsPage(ctx)
+        self.play = PlayPage(ctx)
         entries = [
             ("dashboard", "🏠  Tableau de bord", self.dashboard),
+            ("play", "♞  Jouer contre le bot", self.play),
             ("games", "♟  Mes parties", self.games),
             ("review", "🔍  Analyse", self.review),
             ("stats", "📊  Statistiques", self.stats),
@@ -91,6 +94,7 @@ class MainWindow(QMainWindow):
         ctx.navigate.connect(self.go)
         ctx.openGameAt.connect(self._open_game_at)
         ctx.solveProblems.connect(self._solve)
+        ctx.playFrom.connect(self._play_from)
         self.go("dashboard")
         self.setWindowIcon(QIcon())
 
@@ -116,6 +120,10 @@ class MainWindow(QMainWindow):
         self.go("training")
         self.training.start_with_ids(list(ids), title)
 
+    def _play_from(self, fen: str):
+        self.go("play")
+        self.play.start_from(fen)
+
     def _open_game(self, gid: int):
         self.review.load_game(gid)
         self.go("review")
@@ -130,5 +138,6 @@ class MainWindow(QMainWindow):
         self.lessons.open_lesson(lid)
 
     def closeEvent(self, e):
+        self.play.shutdown()
         self.ctx.shutdown()
         super().closeEvent(e)

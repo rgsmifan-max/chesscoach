@@ -1,5 +1,27 @@
 # Journal des versions — Chess Coach
 
+## 2.2.0 — 07/12/2026
+
+### Jouer contre un bot (nouvelle page « ♞ Jouer contre le bot »)
+- Tu choisis le niveau du bot de **250 à 2400 Elo** (curseur, ou boutons « Mon niveau », « Un peu plus fort »,
+  « Objectif 1000 »), ta couleur (ou au hasard) et la pendule (sans, 10 min, 15+10, 5+3).
+- Sous 1320 Elo, Stockfish ne sait pas jouer aussi faible : le bot imite un joueur humain de ce niveau (il choisit
+  parmi ses meilleurs coups avec une part de hasard, joue des coups de théorie en ouverture, développe ses pièces,
+  et fait des gaffes de débutant d'autant plus souvent que son niveau est bas). Au-dessus, c'est la force limitée
+  officielle de Stockfish.
+- Le coach t'accompagne : **il te prévient avant une gaffe** (tes chances avant/après et ce que le bot pourrait
+  gagner) et tu peux reprendre ton coup ; indice (meilleur coup avec flèche et explication) ; ce que le bot menace
+  après chaque coup (flèches rouges) ; tes chances de gagner (barre d'évaluation, optionnelle) ; reprendre un coup ;
+  proposer nulle ; abandonner.
+- Les coups de la partie sont écrits en mots. À la fin : « Analyser cette partie » (elle rejoint Mes parties et tes
+  statistiques, cadence « bot »), « Revanche ».
+- Tes résultats contre le bot par niveau, ta plus belle victoire, et un conseil de niveau (« tu as marqué 4/5 :
+  passe à 700 ! »).
+- Depuis l'analyse d'une partie : bouton « ♞ Continuer contre le bot » pour rejouer n'importe quelle position.
+- Banque d'exercices : 306 exercices (au lieu de 123), toutes les solutions vérifiées.
+- Technique : `bot.py` (BotPlayer, profils par Elo, fin de partie, PGN, contrôle des gaffes), `ui/play_page.py`,
+  table `bot_games` (migration 3), réglages `bot_*` mémorisés, `Engine.configure / play`. 5 nouveaux tests (44 au total).
+
 ## 2.1.0 — 07/12/2026
 
 ### Évolution de tes notions dans le temps
@@ -29,8 +51,7 @@
 - Onglet « 🎯 Choisir » : coche un ou plusieurs thèmes (couleur = ton niveau, ⚠ = tes points faibles, nombre
   d'exercices disponibles), bouton « Mes points faibles », série de 5/10/20, tes parties ou la banque seulement.
   Une série sur plusieurs thèmes est répartie équitablement. Bouton « Choisir mes thèmes » aussi sur la page Problèmes.
-- Banque d'exercices agrandie (générée et vérifiée par Stockfish), avec un nouveau thème « sécurité du roi »
-  (parer une menace de mat).
+- Générateur de la banque d'exercices amélioré (nouveau type « sécurité du roi » : parer une menace de mat).
 
 ### Technique
 - `progress.theme_history`, `progress.before_after`, `training.theme_counts`, `select_exercises(themes=, source=)`,

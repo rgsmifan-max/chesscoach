@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS meta (
 
 # Version du schéma. Chaque migration est appliquée une seule fois, dans l'ordre.
 # Pour une future mise à jour : ajouter (n, [requêtes]) à la fin de MIGRATIONS.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MIGRATIONS = [
     (2, [
         "ALTER TABLE games ADD COLUMN eco TEXT",
@@ -62,6 +62,13 @@ MIGRATIONS = [
         "ALTER TABLE games ADD COLUMN opening_family TEXT",
         "ALTER TABLE games ADD COLUMN book_plies INTEGER",
         "ALTER TABLE games ADD COLUMN engine_version INTEGER DEFAULT 1",
+    ]),
+    (3, [
+        # v2.2 : parties contre le bot
+        """CREATE TABLE IF NOT EXISTS bot_games (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, elo INTEGER, color TEXT, result TEXT,
+            reason TEXT, moves INTEGER, pgn TEXT, takebacks INTEGER DEFAULT 0, hints INTEGER DEFAULT 0,
+            game_id INTEGER)""",
     ]),
 ]
 # Version de l'analyse : 2 = multipv (alternatives + réponses adverses) + théorie.
@@ -95,6 +102,20 @@ class Database:
             current = version
         self.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", (str(current),))
         self.conn.commit()
+
+    # ------------------------------------------------------------------ parties contre le bot
+    def add_bot_game(self, elo: int, color: str, result: str, reason: str, moves: int, pgn: str,
+                     takebacks: int = 0, hints: int = 0) -> int:
+        cur = self.execute("INSERT INTO bot_games (ts,elo,color,result,reason,moves,pgn,takebacks,hints) "
+                           "VALUES (?,?,?,?,?,?,?,?,?)",
+                           (int(time.time()), elo, color, result, reason, moves, pgn, takebacks, hints))
+        return cur.lastrowid
+
+    def bot_games(self, limit: int = 200) -> list[sqlite3.Row]:
+        return self.query("SELECT * FROM bot_games ORDER BY ts DESC, id DESC LIMIT ?", (limit,))
+
+    def set_bot_game_analysis(self, bot_id: int, game_id: int):
+        self.execute("UPDATE bot_games SET game_id=? WHERE id=?", (game_id, bot_id))
 
     def schema_version(self) -> int:
         rows = self.query("SELECT value FROM meta WHERE key='schema_version'")
